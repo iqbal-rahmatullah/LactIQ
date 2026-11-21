@@ -1,0 +1,101 @@
+# Aturan frontend
+
+Sumber dan alasan lengkap: `docs/research/frontend.md` (dicek 21 Nov 2026).
+
+## Stack (terpasang)
+
+React 19.3 · Vite 8 · TypeScript 7 (strict) · Tailwind CSS 4.3 (`@tailwindcss/vite`) · Zustand 5 · React Router 8 (Data mode) · @xyflow/react 13 · lucide-react · Vitest 5 + Testing Library · oxlint · Prettier + plugin Tailwind. Node ≥ 22.22.
+
+**Keputusan linter:** tetap TS 7 + **oxlint** (bawaan template create-vite). ESLint + typescript-eslint belum mendukung TS 7. Kalau tim butuh ESLint, turunkan TS ke `~6.0.3` dan ikuti `docs/research/frontend.md §10`.
+
+## Struktur folder
+
+```
+src/
+├── app/            router.tsx (semua route, lazy), AppShell.tsx (header, menu, sub-menu), nav.ts (konfigurasi menu), NotFound, RouteError
+├── features/       satu folder per menu/domain: beranda, rencana, penerimaan, produksi, laporan, data-pabrik (editor mesin & pipa), pengaturan, plant (diagram + routing pipa), assistant (AiSummary)
+│   └── <domain>/   XxxPage.tsx + komponen khusus domain itu
+├── components/
+│   ├── ui/         komponen dasar: primitives (Button, Card, Pill, Kpi, Field, Segmented…), Dialog, Stepper, PageHeader, Toaster, tone.ts
+│   └── charts/     Gantt, LineChart (SVG tanpa library)
+├── stores/         Zustand: production (status, usulan, sensor), receiving, plantConfig (editor), settings, toast
+├── mocks/          data dummy (diganti API nanti)
+├── lib/            utilitas murni: cn, format, machines
+├── types/          tipe domain (nanti diganti hasil generate OpenAPI)
+└── styles/         index.css (Tailwind + token @theme)
+```
+
+- **Lakukan:** komponen yang hanya dipakai satu domain tinggal di `features/<domain>/`. Pindah ke `components/` kalau dipakai ≥ 2 domain.
+- **Lakukan:** import pakai alias `@/…` (lintas folder) dan relatif `./…` (sesama folder).
+- **Hindari:** barrel file (`index.ts` yang me-re-export). Memperlambat Vite dan membingungkan tree-shaking.
+- **Hindari:** file komponen yang juga mengekspor konstanta/fungsi (melanggar fast refresh). Taruh di file `.ts` terpisah (contoh: `lib/machines.ts`, `features/penerimaan/truckSteps.ts`).
+
+## Routing
+
+- Semua route di `app/router.tsx`, setiap halaman di-*lazy load*. Sub-menu diatur di `app/nav.ts`.
+- `RouterProvider` diimpor dari `react-router/dom`. Paket `react-router-dom` sudah tidak ada.
+- Route baru: (1) buat `features/<domain>/XxxPage.tsx` dengan export bernama `XxxPage`, (2) daftarkan di `router.tsx`, (3) tambahkan tab di `nav.ts` bila perlu.
+
+## State
+
+- **Zustand hanya untuk state UI lintas halaman** (mesin terpilih, filter order, kejadian demo, toast). Data dari server nanti diambil lewat `loader` route + `openapi-fetch`, bukan disalin ke Zustand.
+- **Selector atomik:** `useProduction((s) => s.selectedId)`. Kalau selector mengembalikan array/objek baru, **wajib** `useShallow` (Zustand 5 + React 19 akan render tanpa henti tanpa ini).
+- State lokal (form, dialog) pakai `useState`. Reset state saat pilihan berganti dengan `key`, bukan `useEffect`.
+
+## React Flow (diagram mesin & pipa)
+
+- `nodeTypes`/`edgeTypes` didefinisikan **di luar komponen** (`features/plant/PlantDiagram.tsx`). Node dibungkus `memo`.
+- Urutan CSS layer di `styles/index.css` wajib: `@layer theme, base, xyflow, components, utilities;`, lalu CSS React Flow diimpor `layer(xyflow)`.
+- Elemen yang bisa diklik di dalam node diberi class `nodrag` dan `e.stopPropagation()`.
+- `zoomOnScroll={false}`, `preventScrolling={false}` supaya scroll halaman tidak terbajak; zoom lewat pinch atau tombol.
+- Posisi mesin di `features/plant/layout.ts`. Status mesin/pipa dibaca dari store di dalam node, bukan dari props, supaya hanya node yang berubah yang render ulang.
+
+## Gaya (Tailwind 4)
+
+- **Semua warna dari token** di `styles/index.css` (`@theme`): `bg-brand`, `text-muted`, `bg-ok-soft`, `--color-pipe-*`, dst. Jangan menulis hex di komponen, kecuali warna order di data dummy.
+- Gabungkan class dengan `cn()` (`lib/cn.ts`, clsx + tailwind-merge).
+- Tone status satu sumber: `components/ui/tone.ts` (`STATUS_TONE`, `STATUS_LABEL`).
+- Gambar mesin: `MachineImg` + `lib/machines.ts` (`machineFile`, `tankFile`). File ada di `public/machines/`.
+
+## Prinsip UI (lihat juga `docs/design-system.md`)
+
+1. **Visual mesin dulu.** Tampilan utama memakai mesin & pipa; Gantt/tabel adalah opsi kedua.
+2. **Bahasa sederhana** untuk orang non-produksi. Kode aset (FL-05) selalu disertai nama atau gambar.
+3. **Setiap kejadian → dialog usulan + ringkasan otomatis.** Panggil `propose()`/`markDown()` di store produksi; dialognya global di `AppShell`. Jadwal berlaku tidak berubah sampai usulan disetujui.
+4. **Responsive:** menu atas di desktop, menu bawah di HP (`lg` breakpoint). Tabel dan Gantt dibungkus `overflow-x-auto` + `min-w`.
+5. **Aksesibel:** dialog memakai `<dialog>` (komponen `Dialog`), tombol ikon wajib `aria-label`, pilihan memakai `role="radio"`/`radiogroup`, fokus terlihat (`:focus-visible`), kontras teks ≥ 4.5:1. Jangan bungkus `<button>` dengan `<Link>`: pakai `ButtonLink`.
+
+## Dari data dummy ke API
+
+1. Backend menyediakan OpenAPI (`/api/openapi.json`).
+2. `npx openapi-typescript http://localhost:8000/api/openapi.json -o src/types/api.d.ts`
+3. Ganti impor `@/mocks/...` di halaman dengan `loader` route yang memanggil `openapi-fetch`.
+4. SSE (`/api/stream`) memperbarui store `production`/`receiving` (status mesin, truk, sensor).
+5. Dev: Vite mem-proxy `/api` ke `http://localhost:8000` (`vite.config.ts`), jadi tidak perlu CORS.
+
+## Tes & cek sebelum selesai
+
+```bash
+npm run typecheck   # tsc -b
+npm run lint        # oxlint
+npm test            # vitest run
+npm run build
+```
+
+- Tes logika murni (`lib/`, `stores/`) dan alur penting (mis. tandai berhenti → usulan muncul). Jangan mengetes detail styling.
+- Pekerjaan dianggap selesai kalau keempat perintah lulus dan halaman dicek di lebar desktop dan HP (±390 px).
+
+## Catatan fitur (Nov 2026)
+
+- **Loading bar** (`react-top-loading-bar`): `app/TopLoader.tsx` jalan saat pindah halaman dan selama halaman lazy dimuat; `Toaster` mengilatkan bar setiap ada toast (aksi). Jangan pasang bar manual di halaman.
+- **Pengaturan → Aturan & batas**: nilai di `stores/settings.ts` (persist localStorage sampai backend siap). Komponen membaca nilai lewat selector (contoh: `WaitBudget` membaca `tolerance_time_min`). Kunci snake_case = nama field backend.
+- **Template Excel**: file di `public/templates/` dibuat oleh `backend/scripts/make_excel_templates.py`. Ubah kolom di skrip, jalankan ulang, jangan edit .xlsx manual.
+- **Kanvas jadwal** (`features/rencana/ScheduleBoard.tsx` + `reflow.ts`): hitung ulang di browser hanya pratinjau; angka final dari solver backend.
+- **Teks tidak boleh terpotong (truncate)** pada label yang menjelaskan arti; pakai scroll horizontal, ikon + legenda, atau baris kedua.
+- **Kartu responsif**: `CardTitle` memberi judul basis 14rem supaya konten kanan turun ke baris baru di HP. Cek setiap halaman di lebar 390 px.
+- **Editor Mesin & pipa**: parameter aset mengikuti kolom dataset (`mocks/assets.ts`, `editor/catalog.ts`). `null` = di dataset masih "X". Field yang N/A per jenis aset diatur di `numFieldsFor()`.
+- **Jalur pipa**: semua diagram React Flow dibungkus `PipeRoutes` (`features/plant/routing.ts`); edge memakai `useRoutedPath()` supaya pipa tidak menumpuk/menembus mesin. Edge baru wajib ikut pola ini.
+- **Komentar**: tulis hanya kalau menjelaskan *kenapa* atau batasan yang tidak terlihat dari kode. Jangan pembatas section, label JSX, atau docstring yang mengulang nama fungsi.
+- **Header & grup (editor)**: topologi awal editor mengikuti `asset_connections` (`mocks/assets.ts` → `CONNECTIONS`, `HEADERS`, `GROUPS`). Grup = node `egroup` berisi anggota (`parentId`); pipa ke grup berarti ke semua anggota. Bubarkan grup memecah pipa grup ke tiap anggota.
+- **Status jalan/berhenti** hanya di `stores/production.ts`. Editor dan Produksi memakai komponen yang sama `features/produksi/DownControl.tsx`; jangan buat status terpisah.
+- **Ringkasan otomatis usulan**: `features/assistant/AiSummary.tsx`, dipakai di semua dialog usulan. Teks masih template; nanti dari LLM (Ollama) lewat backend. Fitur tanya-jawab (Tanya LactIQ) ditunda.

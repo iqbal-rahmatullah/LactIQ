@@ -1,0 +1,46 @@
+[project]
+name = "lactiq-backend"
+version = "0.1.0"
+description = "API, penyusun jadwal (OR-Tools CP-SAT), dan data live LactIQ"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi[standard]>=0.165",
+  "sqlalchemy>=2.1",
+  "psycopg[binary]>=3.3",
+  "alembic>=1.20",
+  "ortools>=9.15",
+  "apscheduler>=3.11,<4",
+  "ollama>=0.6",
+  "openpyxl>=3.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.17", "mypy>=2"]
+
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC", "FAST"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[[tool.mypy.overrides]]
+module = ["ortools.*", "apscheduler.*"]
+ignore_missing_imports = true
+
+[tool.pytest]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["-ra", "-q"]

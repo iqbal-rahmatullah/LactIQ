@@ -1,0 +1,36 @@
+# Rahasia & konfigurasi lokal — JANGAN di-commit
+.env
+.env.*
+!.env.example
+*.local
+secrets/*
+!secrets/.gitkeep
+!secrets/README.md
+
+# Data mitra mentah (rahasia)
+data/raw/
+*.xlsx
+!**/templates/*.xlsx
+
+# Node / frontend
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# Python / backend
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+
+# Editor & OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

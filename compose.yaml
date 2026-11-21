@@ -1,0 +1,79 @@
+# LactIQ — satu server, satu file. Sumber pola: docs/research/platform.md §2, §8.
+# Belum bisa dijalankan sampai backend punya Dockerfile dan /api/health (dikerjakan tim).
+name: lactiq
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./frontend/dist:/srv:ro # hasil `npm run build`
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [edge]
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: [{ path: .env, required: false }]
+    secrets: [db_password]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db: { condition: service_healthy, restart: true }
+      ollama: { condition: service_started } # LLM opsional; ada fallback template
+    networks: [edge, internal]
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: lactiq
+      POSTGRES_DB: lactiq
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks: [internal]
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.17
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h
+      OLLAMA_CONTEXT_LENGTH: "8192"
+      OLLAMA_NO_CLOUD: "1"
+    volumes: [ollama_models:/root/.ollama]
+    healthcheck: { test: ["CMD", "ollama", "list"], interval: 15s, timeout: 10s, retries: 5 }
+    networks: [internal] # sengaja TANPA ports: API Ollama tidak punya login
+    restart: unless-stopped
+
+  adminer:
+    image: adminer
+    profiles: [dev]
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [edge, internal]
+
+networks:
+  edge: {}
+  internal: { internal: true }
+
+volumes:
+  pgdata: {}
+  ollama_models: {}
+  caddy_data: {}
+  caddy_config: {}
+
+secrets:
+  db_password: { file: ./secrets/db_password.txt }

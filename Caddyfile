@@ -1,0 +1,25 @@
+# Di LAN pabrik tanpa domain: ganti baris alamat dengan IP/hostname server, lalu tambahkan `tls internal`.
+# Sumber: docs/research/platform.md §4, §9.
+:80 {
+	encode
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# API backend (termasuk SSE /api/stream)
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# SPA: semua path lain ke index.html, index.html tidak di-cache
+	handle {
+		root * /srv
+		route {
+			try_files {path} /index.html
+			header /index.html Cache-Control "public, max-age=0, must-revalidate"
+		}
+		file_server
+	}
+}

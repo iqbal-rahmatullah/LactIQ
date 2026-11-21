@@ -1,0 +1,95 @@
+/* Urutan layer: gaya bawaan React Flow (xyflow) di bawah utilitas Tailwind, supaya class Tailwind di node menang. */
+@layer theme, base, xyflow, components, utilities;
+@import 'tailwindcss';
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@xyflow/react/dist/style.css' layer(xyflow);
+
+/* Design tokens dari Pen: satu-satunya sumber warna. */
+@theme {
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: #f3f6fc;
+  --color-card: #ffffff;
+  --color-ink: #1b2240;
+  --color-muted: #6b7393;
+  --color-line: #e3eaf6;
+  --color-casing: #d5dfef;
+  --color-navy: #121972;
+
+  --color-brand: #1464fa;
+  --color-brand-strong: #0b4fd6;
+  --color-brand-soft: #eaf1ff;
+
+  --color-ok: #15803d;
+  --color-ok-dot: #16a34a;
+  --color-ok-soft: #e3f6e8;
+  --color-warn: #b45309;
+  --color-warn-dot: #f59e0b;
+  --color-warn-soft: #fff3dc;
+  --color-danger: #e5484d;
+  --color-danger-soft: #fdecec;
+  --color-idle: #64748b;
+  --color-idle-soft: #eef1f5;
+  --color-lab: #0e7490;
+  --color-lab-soft: #e0f5f9;
+  --color-violet: #7c3aed;
+  --color-violet-soft: #f3eeff;
+
+  --color-pipe-milk: #1464fa;
+  --color-pipe-cream: #f59e0b;
+  --color-pipe-premix: #7c3aed;
+  --color-pipe-mix: #e0558a;
+  --color-pipe-idle: #cbd5e1;
+
+  --radius-card: 1.5rem;
+  --shadow-card: 0 8px 28px -14px rgb(20 100 250 / 0.22);
+  --shadow-pop: 0 24px 60px -20px rgb(27 34 64 / 0.35);
+
+  --animate-flow: flow 1.2s linear infinite;
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -24;
+    }
+  }
+  --animate-pulse-soft: pulse-soft 2s ease-in-out infinite;
+  @keyframes pulse-soft {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+  dialog::backdrop {
+    background: rgb(27 34 64 / 0.5);
+    backdrop-filter: blur(2px);
+  }
+}
+
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-background-color-default: transparent;
+  background: transparent;
+}
+.react-flow__attribution {
+  display: none;
+}
+.react-flow__controls {
+  @apply overflow-hidden rounded-xl border border-line shadow-card;
+}
+.react-flow__node.selectable:focus-visible {
+  outline: none;
+}
