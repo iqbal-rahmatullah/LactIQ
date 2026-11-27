@@ -20,7 +20,10 @@ def schedule_features(df: pd.DataFrame) -> pd.DataFrame:
     f["n_plan_2h"] = (
         np.searchsorted(srt, t + 120, side="right") - np.searchsorted(srt, t - 120, side="left") - 1
     )
-    by_farm = df.assign(_t=t).groupby("farm_id")["_t"]
+    # Urutkan dulu seperti DB (ETA, delivery_id): baris bisa tidak urut, mis. truk yang jam
+    # berangkatnya dimundurkan. Di riwayat hasilnya sama persis dengan urutan baris.
+    keys = ["_t", "delivery_id"] if "delivery_id" in df else ["_t"]
+    by_farm = df.assign(_t=t).sort_values(keys, kind="stable").groupby("farm_id")["_t"]
     f["gap_prev"] = by_farm.diff()
     f["gap_next"] = -by_farm.diff(-1)
     return f

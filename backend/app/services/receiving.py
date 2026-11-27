@@ -15,7 +15,7 @@ import pandas as pd
 from app.core.config import get_settings
 from app.ml.dataset import minutes
 from app.ml.live import DUR, live_features, sim_remaining
-from app.ml.predictor import Predictor
+from app.ml.predictor import NOISE, Predictor
 from app.ml.simulate import Truck, simulate
 from app.ml.stages import complete, load_history
 
@@ -229,5 +229,5 @@ def hybrid_ready(
         if art is None or len(idx) == 0:
             continue
         X, _ = live_features(frame, event)
-        X = X.iloc[rows[idx]].assign(sim_med=sim_remaining(frame, rows[idx], col, med))
+        X = X.iloc[rows[idx]].assign(sim_med=sim_remaining(frame, rows[idx], col, med), noise=NOISE)
         sim["degassing_end_time"][idx] = m[col][idx] + art["model"].predict(X[art["features"]])

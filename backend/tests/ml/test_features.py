@@ -89,3 +89,34 @@ def test_schedule_features_dari_kolom_import_saja() -> None:
     assert list(f["n_plan_2h"]) == [2, 2, 2]
     assert f["gap_prev"].iloc[2] == 90
     assert np.isnan(f["gap_prev"].iloc[0])
+
+
+def test_jarak_truk_tidak_bergantung_urutan_baris() -> None:
+    # Truk yang digeser (Atur jam berangkat) membuat baris tidak lagi urut ETA.
+    eta = pd.to_datetime(["2026-11-01 06:00", "2026-11-01 07:30", "2026-11-01 06:45"])
+    df = pd.DataFrame(
+        {
+            "farm_id": ["FARM-01", "FARM-01", "FARM-01"],
+            "eta_delivery_note": eta,
+            "planned_volume_l": [27405, 27405, 27405],
+        }
+    )
+    f = schedule_features(df)
+    assert list(f["gap_prev"].iloc[1:]) == [45, 45]
+    assert list(f["gap_next"].iloc[[0, 2]]) == [45, 45]
+
+
+def test_eta_kembar_diurutkan_seperti_db() -> None:
+    # Dua truk satu farm ber-ETA sama: yang pertama menurut delivery_id mendapat jarak dari
+    # truk sebelumnya, apa pun urutan barisnya.
+    eta = pd.to_datetime(["2026-11-01 06:00", "2026-11-01 06:45", "2026-11-01 06:45"])
+    df = pd.DataFrame(
+        {
+            "delivery_id": ["A", "C", "B"],
+            "farm_id": ["FARM-01"] * 3,
+            "eta_delivery_note": eta,
+            "planned_volume_l": [27405] * 3,
+        }
+    )
+    f = schedule_features(df)
+    assert list(f["gap_prev"].iloc[1:]) == [0, 45]

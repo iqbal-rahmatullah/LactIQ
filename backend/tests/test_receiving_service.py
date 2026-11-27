@@ -183,3 +183,21 @@ def test_truk_belum_tiba_tidak_menyalip_truk_yang_sudah_tiba(tmp_path: Path) -> 
     )
     out = predict_frame(trips, Predictor(tmp_path), now=pd.Timestamp("2026-11-01 07:30"))
     assert out["weigh_in_time"].iloc[1] == pd.Timestamp("2026-11-01 07:34")
+
+
+class GemaNoise:
+    """Model hibrida palsu yang sangat peka pada kolom acak riset (noise)."""
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return 100 * X["noise"].to_numpy(float)  # ×100: acak kecil pun tidak hilang saat dibulatkan
+
+
+def test_hibrida_tidak_memakai_kolom_acak_riset(tmp_path: Path) -> None:
+    import joblib
+
+    joblib.dump({"model": GemaNoise(), "features": ["noise"]}, tmp_path / "hibrida_tiba.joblib")
+    trips = jadwal()
+    trips["actual_departure_time"] = [pd.Timestamp("2026-11-01 05:00"), pd.NaT]
+    trips["actual_arrival_time"] = [pd.Timestamp("2026-11-01 07:00"), pd.NaT]
+    out = predict_frame(trips, Predictor(tmp_path), now=pd.Timestamp("2026-11-01 07:01"))
+    assert out["degassing_end_time"].iloc[0] == pd.Timestamp("2026-11-01 07:00")  # tiba + 0

@@ -50,3 +50,21 @@ def test_model_tersimpan_dipakai_dengan_kolom_fitur_yang_sama(tmp_path: Path) ->
 def test_gabungan_merata_ratakan_tebakan_anggota() -> None:
     e = MeanEnsemble([Konstan(10.0), Konstan(20.0)])
     assert list(e.predict(pd.DataFrame({"a": [1, 2]}))) == [15.0, 15.0]
+
+
+class Gema:
+    """Model palsu yang menebak nilai kolom acak (noise) apa adanya."""
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return X["noise"].to_numpy(float)
+
+
+def test_kolom_acak_riset_tidak_ikut_menebak(tmp_path: Path) -> None:
+    # Kolom noise hanya pendeteksi model menghafal; nilainya diacak per posisi baris, jadi
+    # tanpa dinetralkan tebakan berubah setiap urutan/jumlah truk berubah.
+    joblib.dump(
+        {"model": Gema(), "features": ["noise"], "mode": "rencana"}, tmp_path / "uji_lab.joblib"
+    )
+    df = trips()
+    out = Predictor(tmp_path).predict("uji_lab", df, np.array([0, 1]), np.full(2, np.inf))
+    assert list(out) == [0.0, 0.0]

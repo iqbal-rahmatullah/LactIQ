@@ -32,6 +32,9 @@ DEFAULT_MEDIANS: dict[str, dict[str, float]] = {
     "uji_lab": {"FARM-01": 37.0, "FARM-02": 37.0, "FARM-03": 37.0},
     "degassing": {"FARM-01": 33.0, "FARM-02": 34.0, "FARM-03": 34.0},
 }
+# Kolom acak riset (pendeteksi model menghafal) ikut tersimpan di daftar fitur model. Saat
+# menebak diisi rata-ratanya (0): tanpa ini tebakan berubah setiap urutan/jumlah truk berubah.
+NOISE = 0.0
 
 
 @dataclass
@@ -73,4 +76,5 @@ class Predictor:
         if art is None:
             return self.median(target, frame["farm_id"].iloc[rows])
         X = build(complete(frame), target, art["mode"], cutoff=cutoff)
+        X["noise"] = NOISE
         return np.asarray(art["model"].predict(X.iloc[rows][art["features"]]), dtype=float)
