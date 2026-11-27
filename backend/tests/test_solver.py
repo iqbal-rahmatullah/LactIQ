@@ -60,7 +60,7 @@ def assert_valid(
     camp = {c.id: c for c in campaigns}
     for i in items:
         c = camp[i.campaign]
-        assert (c.line, c.liquid) == (i.chunk.line, i.chunk.liquid)
+        assert (c.line, c.liquid) == i.chunk.group
         assert c.start <= i.start and i.end <= c.end
     for c in campaigns:
         assert c.end - c.start <= p.max_campaign_min

@@ -14,13 +14,20 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from app.solver.data import Campaign, Chunk, Placed, Problem
-from app.solver.master import FILLER_LINE, LINES, SFP_CIP_MIN, SFP_TANKS, STARTUP_MIN
+from app.solver.master import (
+    CHANGE_VARIANT_MIN,
+    FILLER_LINE,
+    LINES,
+    SFP_CIP_MIN,
+    SFP_TANKS,
+    STARTUP_MIN,
+)
 from app.solver.timing import (
     blend_min,
     change_min,
     filler_min,
+    group_slots,
     groups_of,
-    new_slots,
     queue_order,
     thermizer_min,
 )
@@ -187,11 +194,14 @@ class _State:
         menganggur dihitung dari situ)."""
         p, h = self.p, self.h
         last: dict[str, Chunk] = {}
-        liquid = chunks[0].liquid if chunks else ""
+        group = chunks[0].group if chunks else ("", "")
         for f in LINES[line].fillers:
             lo = self.last_on.get(f)
-            if lo is not None and lo.chunk.liquid == liquid:
+            if lo is not None and lo.chunk.group == group:
                 last[f] = lo.chunk
+        liq_end: dict[str, int] = {}  # akhir terjauh per produk cair di kampanye ini
+        for fx in members or []:
+            liq_end[fx.chunk.liquid] = max(liq_end.get(fx.chunk.liquid, 0), fx.end)
         local = {f: max(self.fl_free[f], lb_line) for f in LINES[line].fillers}
         cover = max((fx.end for fx in members), default=None) if members else None
         placed: list[Placed] = []
@@ -201,14 +211,25 @@ class _State:
             if rest:
                 rest.append(c)
                 continue
+            flavors = {x.split("-")[1] for x in liq_end}
+            if (not c.flavored and flavors & {"CH", "ST"}) or (
+                c.flavored and flavors & {"CH", "ST"} - {c.flavor}
+            ):
+                rest.append(c)  # rasa → Full Cream / Cokelat ↔ Stroberi: wajib CIP, kampanye baru
+                continue
+            sync = max((e for x, e in liq_end.items() if x != c.liquid), default=None)
             order = sorted(c.fillers, key=lambda f: f != prefer.get(c.key, f))
             best: tuple[int, str, int, int, int | None] | None = None
-            limit = None if cover is None else cover + p.idle_max_min
+            # pindah rasa: jeda ganti varian 45 mnt + batas menganggur biasa
+            extra = CHANGE_VARIANT_MIN if sync is not None else 0
+            limit = None if cover is None else cover + p.idle_max_min + extra
             for f in order:
                 dur = filler_min(c, f, p)
                 base = local[f] + (change_min(last[f], c) if f in last else 0)
                 lb = max(base, (lb_line if cstart is None else cstart) + STARTUP_MIN)
                 lb = max(lb, not_before.get(c.key, lb))
+                if sync is not None:  # kedua filler pindah rasa bersamaan (aseptic tank 1 produk)
+                    lb = max(lb, sync + CHANGE_VARIANT_MIN)
                 deadline: int | None = None
                 if c.prep is not None:  # produk sudah di tangki: tanpa susu & thermizer
                     th_s, th_e, b_s, b_e = c.prep
@@ -268,6 +289,7 @@ class _State:
                 cstart = t - STARTUP_MIN
             cend = max(cend, end)
             cover = end if cover is None else max(cover, end)
+            liq_end[c.liquid] = max(liq_end.get(c.liquid, 0), end)
             placed.append(pl)
         for f in LINES[line].fillers:
             self.fl_free[f] = max(self.fl_free[f], local[f])
@@ -277,7 +299,7 @@ class _State:
 def _slot_counts(
     pb: Problem, groups: dict[tuple[str, str], list[Chunk]]
 ) -> dict[tuple[str, str], int]:
-    return {g: max(new_slots(cs, pb.params), pb.min_slots.get(g, 0)) for g, cs in groups.items()}
+    return {g: max(group_slots(cs, pb.params), pb.min_slots.get(g, 0)) for g, cs in groups.items()}
 
 
 def greedy(pb: Problem) -> GreedyResult:

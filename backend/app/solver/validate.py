@@ -9,6 +9,7 @@ from typing import Any
 
 from app.solver.data import Block, Campaign, Params, Placed, Supply
 from app.solver.master import (
+    CHANGE_VARIANT_MIN,
     FILLER_LINE,
     LINES,
     SFP_CIP_MIN,
@@ -77,7 +78,7 @@ def violations(
         if ready + p.lag_min > i.start:
             out.append(f"{k}: filler mulai sebelum produk siap")
         cp = camp.get(i.campaign)
-        if cp is None or (cp.line, cp.liquid) != (c.line, c.liquid):
+        if cp is None or (cp.line, cp.liquid) != c.group:
             out.append(f"{k}: kampanye tidak cocok")
         elif not (cp.start + STARTUP_MIN <= i.start and i.end <= cp.end):
             out.append(f"{k}: di luar jam kampanye (termasuk langkah awal {STARTUP_MIN} mnt)")
@@ -85,6 +86,7 @@ def violations(
     out += _queues(items)
     out += _campaign_rules(items, campaigns, p, paused)
     out += _idle(items, p)
+    out += _flavors(items)
     out += _aseptic_out(items)
     out += _blocked(items, campaigns, blocks, paused)
     if milk_low_from(items, supply, start, stock) < 0:
@@ -107,11 +109,39 @@ def _idle(items: list[Placed], p: Params) -> list[str]:
         by_campaign[i.campaign].append(i)
     for cid, its in by_campaign.items():
         its.sort(key=lambda i: i.start)
-        reach = its[0].end
+        reach, last = its[0].end, its[0].chunk.liquid
         for i in its[1:]:
-            if i.start - reach > p.idle_max_min:
+            allow = p.idle_max_min + (CHANGE_VARIANT_MIN if i.chunk.liquid != last else 0)
+            if i.start - reach > allow:
                 out.append(f"kampanye {cid}: jalur menganggur {i.start - reach} mnt (wajib CIP)")
-            reach = max(reach, i.end)
+            reach, last = max(reach, i.end), i.chunk.liquid
+    return out
+
+
+def _flavors(items: list[Placed]) -> list[str]:
+    """Dalam satu kampanye: Full Cream lalu paling banyak satu rasa; pindah rasa serentak di
+    kedua filler dengan jeda ganti varian 45 mnt (aseptic tank hanya berisi satu produk)."""
+    out: list[str] = []
+    by_campaign: dict[int, list[Placed]] = defaultdict(list)
+    for i in items:
+        by_campaign[i.campaign].append(i)
+    for cid, its in by_campaign.items():
+        its.sort(key=lambda i: i.start)
+        flavors = {i.chunk.flavor for i in its}
+        if {"CH", "ST"} <= flavors:
+            out.append(f"kampanye {cid}: Cokelat dan Stroberi tanpa CIP")
+        seen_flav = False
+        for i in its:
+            if i.chunk.flavored:
+                seen_flav = True
+            elif seen_flav:
+                out.append(f"kampanye {cid}: kembali ke {i.chunk.liquid} tanpa CIP")
+        liquids = list(dict.fromkeys(i.chunk.liquid for i in its))
+        for a, b in zip(liquids, liquids[1:], strict=False):
+            end_a = max(i.end for i in its if i.chunk.liquid == a)
+            start_b = min(i.start for i in its if i.chunk.liquid == b)
+            if start_b < end_a + CHANGE_VARIANT_MIN:
+                out.append(f"kampanye {cid}: {b} mulai sebelum {a} selesai + ganti varian")
     return out
 
 

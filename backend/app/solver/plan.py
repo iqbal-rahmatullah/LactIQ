@@ -30,7 +30,7 @@ from app.solver.master import (
 )
 from app.solver.metrics import milk_low_from
 from app.solver.split import make_chunks
-from app.solver.timing import groups_of
+from app.solver.timing import groups_of, sequence
 
 
 @dataclass
@@ -111,9 +111,11 @@ def plan_block2(
     for i in block1:
         filler_free[i.filler] = max(filler_free.get(i.filler, t0), i.end)
     crossing = [i for i in block1 if i.end + SFP_CIP_MIN > t0]
-    chunks = _unique(
-        make_chunks(rest, p.chunk_l, split_floor=False, prefix="B2:", max_min=p.chunk_max_min),
-        {i.chunk.key for i in block1},
+    chunks = sequence(
+        _unique(
+            make_chunks(rest, p.chunk_l, split_floor=False, prefix="B2:", max_min=p.chunk_max_min),
+            {i.chunk.key for i in block1},
+        )
     )
 
     def problem() -> Problem:
@@ -242,10 +244,12 @@ def _plan_week(
 ) -> WeekPlan:
     stats: dict[str, object] = {}
     if locked_block1 is None:
-        chunks = cap_maju(
-            make_chunks(demands, p.chunk_l, split_floor=True, max_min=p.chunk_max_min),
-            p,
-            p.block1_min,
+        chunks = sequence(
+            cap_maju(
+                make_chunks(demands, p.chunk_l, split_floor=True, max_min=p.chunk_max_min),
+                p,
+                p.block1_min,
+            )
         )
         pb1 = Problem(
             chunks=chunks,
@@ -474,7 +478,7 @@ def _follow(
     count: dict[tuple[str, str], int] = defaultdict(int)
     for cid, its in sorted(by_campaign.items(), key=lambda kv: min(i.start for i in kv[1])):
         c = camp.get(cid)
-        line, liquid = (c.line, c.liquid) if c else (its[0].chunk.line, its[0].chunk.liquid)
+        line, liquid = (c.line, c.liquid) if c else its[0].chunk.group
         fixed_id = cid if cid in frozen_ids else None
         pb.campaign_plan.append(
             (line, liquid, [i.chunk.key for i in sorted(its, key=lambda i: i.start)], fixed_id)

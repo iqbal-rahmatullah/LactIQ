@@ -8,6 +8,18 @@ from typing import Literal
 
 Kind = Literal["wajib", "maju"]
 
+# Full Cream → Cokelat/Stroberi boleh tanpa CIP (cip_rules + konfirmasi juri), jadi ketiganya satu
+# kelompok kampanye per keluarga (UHT/ESL). Cokelat ↔ Stroberi dan rasa → Full Cream tetap CIP.
+# Skim & WC tidak disebut aturan: tetap kampanye sendiri.
+MIXABLE = ("FC", "CH", "ST")
+FLAVORED = ("CH", "ST")
+
+
+def campaign_group(liquid: str) -> str:
+    """Kelompok kampanye: `UHT`/`ESL` untuk Full Cream, Cokelat, Stroberi; lainnya produk cair."""
+    family, flavor = liquid.split("-")
+    return family if flavor in MIXABLE else liquid
+
 
 @dataclass(frozen=True)
 class Demand:
@@ -59,7 +71,11 @@ class Chunk:
 
     @property
     def group(self) -> tuple[str, str]:
-        return (self.line, self.liquid)
+        return (self.line, campaign_group(self.liquid))
+
+    @property
+    def flavored(self) -> bool:
+        return self.flavor in FLAVORED
 
     @property
     def blended(self) -> bool:
@@ -98,7 +114,8 @@ class Placed:
 
 @dataclass(frozen=True)
 class Campaign:
-    """1 produk cair jalan terus di 1 jalur; CIP sterilizer & aseptic tank di akhir."""
+    """Kampanye di 1 jalur; CIP sterilizer & aseptic tank di akhir. `liquid` = kunci kelompok
+    (`campaign_group`): Full Cream boleh disambung Cokelat ATAU Stroberi tanpa CIP."""
 
     id: int
     line: str

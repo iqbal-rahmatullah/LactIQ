@@ -59,7 +59,7 @@ def _solve(pb: Problem, v: Vars, seconds: float, hint: list[int] | None) -> _Run
 def from_greedy(pb: Problem, g: GreedyResult) -> Solution:
     members: dict[tuple[str, str, int], list[Placed]] = defaultdict(list)
     for key, pl in g.placed.items():
-        members[(pl.chunk.line, pl.chunk.liquid, g.slot[key])].append(pl)
+        members[(*pl.chunk.group, g.slot[key])].append(pl)
     # slot < jumlah kampanye beku grup itu = perpanjangan kampanye beku (urut jam mulai)
     fixed: dict[tuple[str, str], list[int]] = defaultdict(list)
     for fc in sorted(pb.fixed_campaigns, key=lambda c: c.start):

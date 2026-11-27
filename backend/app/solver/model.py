@@ -18,8 +18,22 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from app.solver.data import Campaign, Chunk, Placed, Problem
-from app.solver.master import FILLER_LINE, LINES, SFP_CIP_MIN, SFP_TANKS, STARTUP_MIN
-from app.solver.timing import blend_min, change_min, filler_min, groups_of, new_slots, thermizer_min
+from app.solver.master import (
+    CHANGE_VARIANT_MIN,
+    FILLER_LINE,
+    LINES,
+    SFP_CIP_MIN,
+    SFP_TANKS,
+    STARTUP_MIN,
+)
+from app.solver.timing import (
+    blend_min,
+    change_min,
+    filler_min,
+    group_slots,
+    groups_of,
+    thermizer_min,
+)
 
 W_SPREAD = 2_000
 
@@ -115,7 +129,7 @@ def build(pb: Problem, stage: int, lock: int | None = None) -> Vars:
             if free_from > t0:
                 m.add(s >= free_from).only_enforce_if(b)
             lf = last_fixed.get(f)
-            if lf is not None and lf.chunk.liquid == c.liquid:
+            if lf is not None and lf.chunk.group == c.group:
                 m.add(s >= lf.end + change_min(lf.chunk, c)).only_enforce_if(b)
             ons.append(b)
             v.on[(k, f)] = b
@@ -226,7 +240,7 @@ def _campaigns(pb: Problem, v: Vars) -> None:
             extendable.add(fc.id)
         lb = max(t0, pb.line_free.get(line, t0))
         first_new = len(slots)
-        for _ in range(max(new_slots(cs, p), pb.min_slots.get(g, 0))):
+        for _ in range(max(group_slots(cs, p), pb.min_slots.get(g, 0))):
             sp = m.new_bool_var("")
             cs_ = m.new_int_var(lb, h, "")
             ce_ = m.new_int_var(lb, h, "")
@@ -258,6 +272,11 @@ def _campaigns(pb: Problem, v: Vars) -> None:
                     m.add(v.start[b.key] >= v.end[a.key] + change_min(a, b)).only_enforce_if(
                         [v.on[(a.key, f)], v.on[(b.key, f)]]
                     )
+                if a.liquid != b.liquid:  # aseptic tank 1 produk: kedua filler pindah rasa bersama
+                    m.add(v.start[b.key] >= v.end[a.key] + CHANGE_VARIANT_MIN).only_enforce_if(
+                        [v.pres[a.key], v.pres[b.key]]
+                    )
+        _flavor_rules(pb, v, cs, slots)
         _no_idle(pb, v, cs, slots)
         for sl in slots:
             size = m.new_int_var(0, h + cip, "")
@@ -282,24 +301,62 @@ def _campaigns(pb: Problem, v: Vars) -> None:
         m.add_no_overlap(ivs)
 
 
+def _flavor_rules(pb: Problem, v: Vars, cs: list[Chunk], slots: list[Slot]) -> None:
+    """Satu kampanye: Full Cream lalu paling banyak SATU rasa (Cokelat ↔ Stroberi wajib CIP).
+    Kembali dari rasa ke Full Cream dicegah di `_no_idle` (rantai urutan)."""
+    m = v.model
+    members: dict[int, list[Placed]] = defaultdict(list)
+    for fx in pb.fixed:
+        members[fx.campaign].append(fx)
+    for sl in slots:
+        fixed_fl = (
+            {fx.chunk.flavor for fx in members.get(sl.fixed_id, [])} if sl.fixed_id else set()
+        )
+        has = {}
+        for f in ("CH", "ST"):
+            lits = [v.asg[(c.key, sl.idx)] for c in cs if c.flavor == f]
+            if f in fixed_fl:
+                has[f] = 1
+            elif lits:
+                b = m.new_bool_var("")
+                m.add(sum(lits) <= len(lits) * b)
+                has[f] = b
+            else:
+                has[f] = 0
+        if not isinstance(has["CH"], int) or not isinstance(has["ST"], int):
+            m.add(has["CH"] + has["ST"] <= 1)
+        for c in cs:  # pindah rasa dari potongan beku kampanye yang diperpanjang
+            for fx in members.get(sl.fixed_id, []) if sl.fixed_id else []:
+                if fx.chunk.liquid != c.liquid:
+                    m.add(v.start[c.key] >= fx.end + CHANGE_VARIANT_MIN).only_enforce_if(
+                        v.asg[(c.key, sl.idx)]
+                    )
+
+
 def _no_idle(pb: Problem, v: Vars, cs: list[Chunk], slots: list[Slot]) -> None:
     """Aseptic tank tidak boleh kosong di tengah kampanye (CIP_EMPTY): tiap potongan (urutan tetap)
     mulai paling lambat `idle_max_min` setelah semua potongan sebelumnya di kampanye yang sama
     selesai. Rantai per grup: slot (+1, 0 = belum ada) & akhir terjauh potongan yang ada."""
     m, h, gap = v.model, pb.horizon, pb.params.idle_max_min
-    init_slot, init_max = 0, 0
+    init_slot, init_max, init_flav = 0, 0, 0
     fixed_slots = [sl for sl in slots if sl.fixed_id is not None]
     if fixed_slots:  # kampanye beku terakhir grup ini boleh diperpanjang
         last = fixed_slots[-1]
-        ends = [fx.end for fx in pb.fixed if fx.campaign == last.fixed_id]
-        if ends:
-            init_slot, init_max = last.idx + 1, max(ends)
+        its = [fx for fx in pb.fixed if fx.campaign == last.fixed_id]
+        if its:
+            init_slot, init_max = last.idx + 1, max(fx.end for fx in its)
+            init_flav = int(any(fx.chunk.flavored for fx in its))
     top = max(h, init_max)
     n = len(slots)
     prev_slot: Any = m.new_constant(init_slot)
     prev_max: Any = m.new_constant(init_max)
+    prev_flav: Any = m.new_constant(init_flav)  # potongan terakhir kampanye ini sudah rasa
+    prev_liquid = None
     for c in cs:
         k, pres = c.key, v.pres[c.key]
+        # awal ruas produk cair baru (pindah rasa): + jeda ganti varian
+        allow = gap + (CHANGE_VARIANT_MIN if prev_liquid not in (None, c.liquid) else 0)
+        prev_liquid = c.liquid
         z = m.new_int_var(0, n, "")
         m.add(z == sum((sl.idx + 1) * v.asg[(k, sl.idx)] for sl in slots))
         eq = m.new_bool_var("")
@@ -308,7 +365,12 @@ def _no_idle(pb: Problem, v: Vars, cs: list[Chunk], slots: list[Slot]) -> None:
         same = m.new_bool_var("")
         m.add_bool_and([eq, pres]).only_enforce_if(same)
         m.add_bool_or([eq.Not(), pres.Not()]).only_enforce_if(same.Not())
-        m.add(v.start[k] <= prev_max + gap).only_enforce_if(same)
+        m.add(v.start[k] <= prev_max + allow).only_enforce_if(same)
+        if not c.flavored:  # rasa → Full Cream di kampanye yang sama wajib CIP
+            m.add(prev_flav == 0).only_enforce_if(same)
+        new_flav = m.new_int_var(0, 1, "")
+        m.add(new_flav == int(c.flavored)).only_enforce_if(pres)
+        m.add(new_flav == prev_flav).only_enforce_if(pres.Not())
         y = m.new_int_var(0, top, "")
         m.add(y == prev_max).only_enforce_if(same)
         m.add(y == 0).only_enforce_if(same.Not())
@@ -320,7 +382,7 @@ def _no_idle(pb: Problem, v: Vars, cs: list[Chunk], slots: list[Slot]) -> None:
         new_slot = m.new_int_var(0, n, "")
         m.add(new_slot == z).only_enforce_if(pres)
         m.add(new_slot == prev_slot).only_enforce_if(pres.Not())
-        prev_slot, prev_max = new_slot, new_max
+        prev_slot, prev_max, prev_flav = new_slot, new_max, new_flav
 
 
 def fix_to(v: Vars, pb: Problem, placed: dict[str, Placed], slot: dict[str, int]) -> None:
@@ -362,7 +424,7 @@ def extract(pb: Problem, v: Vars, sv: Any) -> tuple[list[Placed], list[Campaign]
             bs = sv.value(v.bs[c.key]) if c.key in v.bs else None
             be = None if bs is None else bs + blend_min(c, p)
         idx = next(sl.idx for sl in v.slots[c.group] if sv.boolean_value(v.asg[(c.key, sl.idx)]))
-        members[(c.line, c.liquid, idx)].append(
+        members[(*c.group, idx)].append(
             Placed(c, f, s, s + filler_min(c, f, p), ts, te, bs, be, -1)
         )
     return assemble(pb, members, fixed_id_of)
@@ -391,7 +453,7 @@ def assemble(
         entries.append((key[0], key[1], its, base))
     for fid, its in fixed_by_campaign.items():
         if fid not in used_fixed:
-            entries.append((its[0].chunk.line, its[0].chunk.liquid, its, known.get(fid)))
+            entries.append((*its[0].chunk.group, its, known.get(fid)))
     for line, liquid, its, base in sorted(entries, key=lambda e: min(i.start for i in e[2])):
         cid = len(campaigns)
         start = min(i.start for i in its) - STARTUP_MIN
