@@ -48,7 +48,7 @@ export function ExcelUpload({ drop, template, file, meta, ok = true, status, onP
         <span className="text-sm font-bold">{drop}</span>
         <span className="text-xs text-muted">atau klik untuk memilih file .xlsx</span>
       </button>
-      <div className={cn('flex items-center gap-4 rounded-3xl p-4 ring-1', ok ? 'bg-ok-soft ring-[#B7E4C3]' : 'bg-danger-soft ring-[#F6C7C9]')}>
+      <div className={cn('flex min-w-0 items-center gap-4 rounded-3xl p-4 ring-1', ok ? 'bg-ok-soft ring-[#B7E4C3]' : 'bg-danger-soft ring-[#F6C7C9]')}>
         <span className={cn('grid size-12 shrink-0 place-items-center rounded-2xl text-white', ok ? 'bg-ok' : 'bg-danger')}>
           <FileSpreadsheet className="size-6" aria-hidden />
         </span>
