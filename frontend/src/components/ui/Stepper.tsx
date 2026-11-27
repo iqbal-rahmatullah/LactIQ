@@ -6,6 +6,8 @@ export interface Step {
   label: string
   time?: string
   state: StepState
+  /** Jam perkiraan LactIQ (belum terjadi): ditampilkan dengan tanda ≈. */
+  estimate?: boolean
 }
 
 const DOT: Record<StepState, string> = {
@@ -31,7 +33,11 @@ export function Stepper({ steps, className }: { steps: Step[]; className?: strin
             {(s.state === 'active' || s.state === 'todo') && i + 1}
           </span>
           <span className={cn('text-xs font-bold', s.state === 'todo' ? 'text-muted' : s.state === 'fail' ? 'text-danger' : 'text-ink')}>{s.label}</span>
-          {s.time && <span className={cn('text-[11px]', s.state === 'warn' ? 'text-warn' : s.state === 'fail' ? 'text-danger' : 'text-muted')}>{s.time}</span>}
+          {s.time && (
+            <span className={cn('text-[11px]', s.state === 'warn' ? 'text-warn' : s.state === 'fail' ? 'text-danger' : 'text-muted', s.estimate && 'italic')}>
+              {s.estimate ? `≈ ${s.time}` : s.time}
+            </span>
+          )}
         </li>
       ))}
     </ol>

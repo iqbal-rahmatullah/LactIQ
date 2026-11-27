@@ -6,7 +6,7 @@ Hasil: frontend/public/templates/*.xlsx (boleh di-commit; isinya contoh, bukan d
 Nama kolom = nama field yang nanti dibaca endpoint impor backend.
 """
 
-from datetime import date, time
+from datetime import date, datetime
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -19,17 +19,6 @@ OUT = Path(__file__).resolve().parents[2] / "frontend" / "public" / "templates"
 BRAND = PatternFill("solid", fgColor="1464FA")
 SOFT = PatternFill("solid", fgColor="EEF4FF")
 HEAD = Font(bold=True, color="FFFFFF")
-SKU = [
-    "UHT Full Cream",
-    "UHT Cokelat",
-    "UHT Stroberi",
-    "UHT Skim",
-    "ESL Full Cream",
-    "ESL Cokelat",
-    "ESL Stroberi",
-]
-PACK = ["1 L", "200 ml"]
-
 # (kolom, lebar, format angka, penjelasan)
 Col = tuple[str, int, str | None, str]
 
@@ -106,44 +95,98 @@ def build(
 
 
 def main() -> None:
+    # Kolom = format file mitra (06 Proposed Planning, 04 Future Supply), bukan kolom karangan.
     build(
         "template-plan-mingguan.xlsx",
-        "Template plan mingguan",
+        "Template target SKU mingguan",
         [
-            ("minggu", 10, None, "Kode minggu, contoh W46."),
-            ("sku", 20, None, "Nama produk, pilih dari daftar."),
-            ("kemasan", 10, None, "1 L atau 200 ml."),
-            ("target_pack", 13, "#,##0", "Jumlah pack yang harus jadi minggu ini."),
-            ("prioritas", 10, None, "1 = paling penting, 3 = paling bisa ditunda."),
-            ("batas_selesai", 14, "dd/mm/yyyy", "Tanggal paling lambat order selesai."),
-            ("catatan", 30, None, "Opsional."),
+            ("proposal_id", 13, None, "Kode baris rencana, contoh WPP-0001."),
+            ("week", 7, None, "Minggu ke berapa (angka)."),
+            ("week_start_sunday", 17, "dd/mm/yyyy", "Tanggal hari Minggu awal minggu itu."),
+            ("sku_id", 20, None, "Kode SKU jadi: produk-rasa-ml-pasar, contoh ESL-FC-1000-EXP."),
+            ("product_name", 18, None, "Nama produk."),
+            ("pack_size_ml", 13, None, "Isi per pack dalam ml (200, 250, 320, 950, 1000)."),
+            ("market", 9, None, "LOCAL atau EXP."),
+            ("target_packs", 13, "#,##0", "Jumlah pack yang harus jadi minggu ini."),
+            ("target_volume_l", 15, "#,##0.0", "= target_packs × pack_size_ml / 1000."),
         ],
         [
-            ["W46", "UHT Full Cream", "1 L", 90000, "1", date(2026, 11, 14), ""],
-            ["W46", "UHT Cokelat", "200 ml", 120000, "1", date(2026, 11, 13), ""],
-            ["W46", "ESL Full Cream", "1 L", 48000, "2", date(2026, 11, 11), "Pesanan ritel"],
+            [
+                "WPP-0001",
+                1,
+                date(2026, 11, 1),
+                "ESL-FC-1000-EXP",
+                "ESL Full Cream",
+                1000,
+                "EXP",
+                100000,
+                100000.0,
+            ],
+            [
+                "WPP-0002",
+                1,
+                date(2026, 11, 1),
+                "UHT-CH-200-LOCAL",
+                "UHT Chocolate",
+                200,
+                "LOCAL",
+                150000,
+                30000.0,
+            ],
+            [
+                "WPP-0003",
+                1,
+                date(2026, 11, 1),
+                "UHT-SK-1000-LOCAL",
+                "UHT Skim",
+                1000,
+                "LOCAL",
+                40000,
+                40000.0,
+            ],
         ],
-        {"sku": SKU, "kemasan": PACK, "prioritas": ["1", "2", "3"]},
-        ["target_pack"],
+        {"market": ["LOCAL", "EXP"]},
+        ["target_packs"],
     )
     build(
         "template-jadwal-truk.xlsx",
         "Template jadwal truk bulanan",
         [
-            ("tanggal", 12, "dd/mm/yyyy", "Tanggal kiriman."),
-            ("jam_tiba", 10, "hh:mm", "Jam rencana tiba di pabrik (format 24 jam)."),
-            ("truk", 8, None, "Kode truk tangki, contoh T-01."),
-            ("farm", 12, None, "Asal susu, contoh Farm 1. ETA dihitung dari riwayat farm ini."),
-            ("volume_l", 11, "#,##0", "Perkiraan volume susu dalam liter."),
-            ("catatan", 30, None, "Opsional."),
+            ("delivery_id", 16, None, "Kode trip, contoh FUT-RDLV-00001."),
+            ("delivery_note_no", 22, None, "Nomor surat jalan, contoh SJ-01-20261101-F00001."),
+            ("farm_id", 10, None, "Asal susu: FARM-01, FARM-02, atau FARM-03."),
+            ("planned_departure_time", 21, "dd/mm/yyyy hh:mm", "Jadwal berangkat dari farm (WIB)."),
+            ("planned_volume_l", 16, "#,##0", "Perkiraan volume susu dalam liter."),
+            ("eta_delivery_note", 19, "dd/mm/yyyy hh:mm", "ETA di surat jalan (WIB)."),
         ],
         [
-            [date(2026, 11, 9), time(6, 0), "T-01", "Farm 1", 30000, ""],
-            [date(2026, 11, 9), time(8, 30), "T-02", "Farm 2", 25000, ""],
-            [date(2026, 11, 9), time(14, 30), "T-03", "Farm 3", 10000, "Jalur alternatif"],
+            [
+                "FUT-RDLV-00001",
+                "SJ-01-20261101-F00001",
+                "FARM-01",
+                datetime(2026, 11, 1, 4, 30),
+                27000,
+                datetime(2026, 11, 1, 6, 0),
+            ],
+            [
+                "FUT-RDLV-00002",
+                "SJ-02-20261101-F00002",
+                "FARM-02",
+                datetime(2026, 11, 1, 4, 15),
+                27000,
+                datetime(2026, 11, 1, 6, 45),
+            ],
+            [
+                "FUT-RDLV-00003",
+                "SJ-03-20261101-F00003",
+                "FARM-03",
+                datetime(2026, 11, 1, 4, 20),
+                27000,
+                datetime(2026, 11, 1, 7, 30),
+            ],
         ],
-        {"farm": [f"Farm {i}" for i in range(1, 7)]},
-        ["volume_l"],
+        {"farm_id": ["FARM-01", "FARM-02", "FARM-03"]},
+        ["planned_volume_l"],
     )
 
 

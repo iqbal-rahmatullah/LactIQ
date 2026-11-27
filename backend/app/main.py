@@ -1,11 +1,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api.routers import health
+from app.api.routers import health, plans, tankers, trucks
 from app.core.config import get_settings
+from app.core.errors import Conflict, ImportFailed, Invalid, NotFound
 
 
 @asynccontextmanager
@@ -29,3 +31,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(health.router, prefix="/api")
+app.include_router(trucks.router, prefix="/api")
+app.include_router(plans.router, prefix="/api")
+app.include_router(tankers.router, prefix="/api")
+
+
+@app.exception_handler(ImportFailed)
+def import_failed(_: Request, exc: ImportFailed) -> JSONResponse:
+    rows = [r.model_dump() for r in exc.rows]
+    return JSONResponse(status_code=422, content={"detail": exc.detail, "baris": rows})
+
+
+@app.exception_handler(NotFound)
+def not_found(_: Request, exc: NotFound) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(Conflict)
+def conflict(_: Request, exc: Conflict) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(Invalid)
+def invalid(_: Request, exc: Invalid) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": str(exc)})

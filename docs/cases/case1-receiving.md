@@ -30,22 +30,19 @@ flowchart LR
 ### ① Awal bulan: upload jadwal truk
 
 - Upload Excel jadwal truk sebulan.
-- **Data asli mitra baru 2 minggu:** `dataset/04_Milk_Receiving_Plan.xlsx`, sheet **Future Supply**, 448 truk (3 farm), berangkat 1 Nov 04.18 – 15 Nov 03.48.
-- **File impor bulanan yang kita pakai:** [dataset/import/jadwal_truk_november.xlsx](../../dataset/import/jadwal_truk_november.xlsx) (sheet `Jadwal_Truk`). Karena data sebulan belum ada, **minggu 3–4 = salinan minggu 1–2 digeser +14 hari**. Kolom `source` menandai mana yang asli dan mana yang salinan. Dibuat dengan `backend/scripts/make_truck_schedule_month.py`.
+- **Format file = format mitra** (sheet `Future Supply`, 6 kolom): `delivery_id, delivery_note_no, farm_id, planned_departure_time, planned_volume_l, eta_delivery_note`. Jam di Excel = WIB, disimpan UTC. Satu baris salah → tidak ada yang disimpan; LactIQ menampilkan baris + kolom + alasan. Upload ulang mengganti jadwal di rentang hari yang sama, kecuali truk yang sudah punya jam asli dari tombol.
+- **Data asli mitra baru 2 minggu:** `04_Milk_Receiving_Plan.xlsx`, sheet Future Supply, 448 truk (3 farm), 1–14 Nov.
+- **File impor bulanan yang kita pakai** (dibuat `backend/scripts/make_truck_schedule_nov.py`, folder `dataset/import/` tidak di-commit):
 
-| Minggu | Tanggal berangkat | Truk | Liter | Data |
-|---|---|---|---|---|
-| 1 | 1–7 Nov | 219 | 6.001.773 | asli |
-| 2 | 8–14 Nov | 225 | 6.215.444 | asli |
-| 3 | 15–21 Nov | 223 | 6.112.294 | salinan minggu 1 (+ 4 truk asli dini hari 15 Nov) |
-| 4 | 22–28 Nov | 225 | 6.215.444 | salinan minggu 2 |
-| — | dini hari 29 Nov | 4 | 110.521 | salinan |
-| **Total** | | **896** | **24.655.476** | |
+| File | Isi | Truk |
+|---|---|---|
+| `jadwal_truk_november.xlsx` | 1–14 Nov asli; 15–30 Nov melanjutkan pola yang terbaca dari data asli (32 truk/hari, ETA tiap 45 menit, giliran FARM-01→02→03, volume per slot) | 960 |
+| `jadwal_truk_november_padat.xlsx` | skenario demo antrean: hari-hari utuh riwayat Mei–Okt (±50 truk/hari) dipetakan ke 1–30 Nov | 1.491 |
 
-*Tanggal 29–30 November belum tercakup. Nomor truk asli tidak diubah; truk salinan bernomor FUT-RDLV-00449 dst.*
+*Dengan cara tim, file utama tidak pernah antre bay (susu siap 97 menit); file padat membuat 57% truk antre bay rata-rata 32 menit.*
 - LactIQ menambahkan **ETA LactIQ** ke tiap truk.
 
-**Perkiraan tiba dihitung dua tahap:**
+**Perkiraan tiba dihitung dua tahap.** Sejak 27 Nov memakai **model ML per tahap** (juara riset, `backend/app/ml/champions.json`). Untuk ETA hasilnya seri dengan median karena telat berangkat di data acak; ML tetap dipakai sesuai keputusan pemilik (median hanya dipakai kalau median menang nyata). Bukti: [ml-vs-median-receiving.md](../research/ml-vs-median-receiving.md). Angka median di bawah tetap berlaku sebagai pembanding dan cadangan bila model belum dilatih.
 
 | Kapan | Rumus | FARM-01 · FARM-02 · FARM-03 |
 |---|---|---|
@@ -85,15 +82,9 @@ Contoh FARM-01:
 2. PPIC meng-upload **Excel plan produksi 1 minggu**. Excel dianggap bersih; ada baris salah → tidak ada yang disimpan.
 3. LactIQ menampilkan ringkasan dan mengecek susu.
 
-**File yang di-upload (contoh minggu 1):** [dataset/import/import_minggu1.xlsx](../../dataset/import/import_minggu1.xlsx)
+**File yang di-upload:** satu file per minggu, format mitra (sheet `Proposed Planning`, 9 kolom: `proposal_id, week, week_start_sunday, sku_id, product_name, pack_size_ml, market, target_packs, target_volume_l`). Contoh: `dataset/import/target_sku_minggu1.xlsx` … `minggu4.xlsx` (minggu 1–2 asli dari file 06; minggu 3–4 dibuat dari pola minggu 1–2 oleh `backend/scripts/make_weekly_targets_nov.py`).
 
-| Sheet | Isi | Sumber data mitra |
-|---|---|---|
-| `Plan_Mingguan` | 44 produk (SKU) + target pack seminggu | `06_Future_Production_Planning.xlsx`, minggu 1 |
-| `Stok_Awal` | sisa susu di tangki saat minggu mulai (1 Nov 06.00) | `02_Processing_Transactions.xlsx`, sheet Opening Inventory |
-| `Jadwal_Truk` | truk minggu itu, diambil dari jadwal truk November (untuk prototipe; di alur asli sudah ada dari upload bulanan ①) | `04_Milk_Receiving_Plan.xlsx`, sheet Future Supply |
-
-*Folder `dataset/` tidak di-commit (data mitra rahasia); file dibuat dengan `backend/scripts/make_import_minggu1.py`.*
+Jadwal truk minggu itu sudah ada dari upload bulanan ①. **Sisa minggu lalu:** minggu 1 = Opening Inventory 1 Nov 06.00 (file 02, 204.900 L setara susu segar). Minggu berikutnya dihitung LactIQ dari neraca volume; sampai neraca per tangki ada (#54, #55), dipakai **tersedia − kebutuhan minggu lalu** (minimal 0) dengan tanda **perkiraan**.
 
 **Ringkasan yang ditampilkan LactIQ (minggu 1, data asli):**
 
@@ -110,42 +101,29 @@ Contoh FARM-01:
 
 Perhatikan: susu dari truk saja **kurang 93.571 L**. Yang menutup adalah **stok awal**.
 
-**Kasus gagal: kalau stok awal tidak ada (0 L)**
+**Neraca mingguan (halaman Rencana › Kecukupan susu):**
 
 ```
-⚠ Susu minggu 1 kurang ±93.571 L
-  Kebutuhan 6.150.154 L · susu truk 6.056.583 L · stok awal 0 L
-  [A. Tambah truk / ambil susu]   [B. Kurangi target pack]   [Aman, lanjut]
+selisih = sisa minggu lalu + susu sudah diterima + susu akan datang − kebutuhan
+          (volume resmi timbang keluar) (rencana truk lain)   (plan + mundur dari minggu lalu)
+selisih ≥ 0 → cukup · selisih < 0 → tidak cukup (banner merah di semua halaman)
 ```
 
-| Pilihan | Yang dilakukan | Rekomendasi LactIQ |
-|---|---|---|
-| **A. Tambah truk** | PPIC mengatur dengan farm, menambah trip di jadwal truk, lalu dicek ulang | 93.571 L ÷ ±27.400 L per truk ≈ **4 truk** |
-| **B. Kurangi target pack** | target beberapa produk diturunkan | produk yang paling banyak memakai susu per pack dulu (kemasan 1 L), **maks 10% per produk** → 6 produk kemasan 1 L, total **93.571 pack** (lihat tabel di bawah) |
-| **Aman, lanjut** | misalnya ada susu dari luar jadwal | hanya dicatat |
+- **Jendela minggu:** Minggu 06.00 → Minggu berikutnya 06.00, menurut perkiraan jam susu siap tiap truk. Truk yang susunya siap lewat batas pindah ke minggu depan.
+- **Truk lab tidak lolos / tidak datang** = 0 L.
+- **Penyebab** ("Kenapa berubah sejak awal minggu"): rencana awal (jadwal + target yang diunggah), lalu tiap perubahan dengan liter dan daftar truk: selisih timbang, lab tidak lolos, tidak datang, susu siap lewat batas minggu, susu dari minggu lain, truk tambahan, target dikurangi / dimundurkan, mundur dari minggu lalu. Rencana awal + Σ penyebab = selisih sekarang.
+- **Dihitung ulang** setiap tombol truk dan setiap keputusan.
+- **Alert global:** satu banner merah untuk minggu berjalan (jam demo): "Susu minggu N kurang ±X L", penyebab terbesar, setara pack dan % kebutuhan, tombol **Lihat & atasi**. Tutup (×) menyembunyikannya sampai kekurangan bertambah. Kembali cukup → banner hilang + notifikasi hijau. Dialog Lab tidak lolos / Tidak datang menautkan ke halaman Kecukupan susu.
 
-A dan B boleh digabung: tambah truk sebisanya, sisanya kurangi target.
+**Kalau tidak cukup**, PPIC memilih satu dari 3 cara (tanpa label "Disarankan"; tiap kartu menampilkan angka dampaknya):
 
-```
-B. Kurangi target pack (rekomendasi LactIQ)
-   Produk              Target     Dikurangi        Jadi
-   ESL-FC-1000-EXP     270.564    −27.056 (10%)    243.508
-   ESL-FC-1000-LOCAL   243.408    −24.340 (10%)    219.068
-   UHT-FC-1000-EXP     162.684    −16.268 (10%)    146.416
-   UHT-FC-1000-LOCAL   146.016    −14.601 (10%)    131.415
-   UHT-WC-1000-LOCAL    84.756     −8.475 (10%)     76.281
-   UHT-WC-1000-EXP      84.300     −2.831 (3%)      81.469
-   Total: −93.571 pack · 38 produk lain tetap ✅
-   [Pakai rekomendasi]   [Satu produk saja]   [Ubah manual]
-```
+| Pilihan | Yang dilakukan LactIQ |
+|---|---|
+| **Minta pasokan susu** | menghitung jumlah truk (kekurangan ÷ volume truk minggu itu, ±27.500 L) dan menaruhnya di jam ETA paling sepi minggu itu (berjarak ≥ 6 jam). PPIC boleh mengubah farm/jam lalu mengonfirmasi ke farm. Truk tambahan masuk Jadwal truk (`origin = tambahan`) dan memakai 10 tombol yang sama. |
+| **Mundurkan order ke minggu depan** | potong rata (% sama tiap SKU), lalu pack yang dipotong ditambahkan ke minggu depan sebagai **hasil mundur** (`carried_packs`, `carried_from_week`, `decision_id`), terpisah dari target asli. Target minggu depan harus sudah diunggah. |
+| **Kurangi target** | potong rata, tidak dipindah. |
 
-**PPIC bebas memilih cara mengurangi:**
-
-| Pilihan | Isi | Contoh minggu 1 (kurang 93.571 L) |
-|---|---|---|
-| **Pakai rekomendasi** (default) | disebar ke beberapa produk kemasan 1 L, maks 10% per produk | 6 produk, total −93.571 pack, tiap produk turun ≤ 10% |
-| **Satu produk saja** | seluruh kekurangan diambil dari 1 produk. LactIQ menyarankan produk 1 L dengan target terbesar | ESL-FC-1000-EXP: 270.564 → 176.993 pack (−93.571, ±35%) |
-| **Ubah manual** | PPIC memilih sendiri produk dan jumlahnya | sisa kekurangan dihitung ulang setiap angka diubah, sampai ✅ |
+Setiap keputusan dicatat (`milk_decision`: minggu, pilihan, jam, kekurangan, penyebab terbesar). **Hasil mundur terlihat di minggu berikutnya:** banner oranye "Termasuk X pack hasil mundur dari minggu N · keputusan PPIC [jam] · penyebab", kolom "+ Mundur dari minggu N" (chip oranye per SKU) di Plan mingguan, dan kotak kebutuhan yang dipecah (plan + mundur) di Kecukupan susu. Target asli tetap terbaca.
 
 Di riwayat Mei–Oktober belum pernah ada susu kurang. Cek ini untuk berjaga-jaga.
 
@@ -196,17 +174,24 @@ Blok 1 = 95 truk, **tidak ada antre** (truk November datang ±1 tiap 45 menit), 
 
 **Aturan bay:** lolos lab duluan, masuk duluan; pilih bay kosong yang paling lama kosong; kalau penuh, tunggu bay yang paling cepat selesai.
 
+**Sejak 27 Nov (implementasi):** lama ambil sampel, uji lab, dan degassing ditebak model ML per tahap; antrean timbangan (1, 4 menit/truk), titik sampel (2), dan bay (4, bebas 10 menit setelah degassing) dihitung simulasi `backend/app/ml/simulate.py`. Simulasi ini memutar ulang riwayat 9.200 truk dengan tepat: timbang, sampel, dan lab 100% sama; masuk bay 93,4% sama (114 truk di riwayat menunggu bay tertentu ±16 menit tanpa aturan yang terbaca, lihat pertanyaan mentor). Degassing dibaca dari volume: meleset 3,3 menit vs 4,4 menit median.
+
 Rencana ini **perkiraan**. Di hari H, jam asli dari tombol menggantikannya.
 
-**Seberapa tepat?** November belum punya data asli, jadi diuji ke minggu terakhir Oktober (25–31 Okt, 340 truk). Cara yang sama, dibandingkan dengan jam asli:
+**Seberapa tepat?** Diuji ke September–Oktober 2026 (3.051 truk; model dilatih dengan bulan-bulan sebelumnya, dibandingkan dengan jam asli). Detail, rentang 95%, dan uji Holm: [ml-vs-median-receiving.md](../research/ml-vs-median-receiving.md).
 
-| Perkiraan dari | Tiba: rata-rata meleset | Susu siap: rata-rata meleset | Susu siap meleset ≤ 30 menit |
-|---|---|---|---|
-| ETA surat jalan saja | 61 menit (selalu terlalu cepat ±1 jam) | 65 menit | 24% truk |
-| **ETA LactIQ** (rencana H-1) | **30 menit, tidak berat sebelah** | **43 menit** | **43% truk** |
-| Setelah tombol **Berangkat** (hari H) | 14 menit | 23 menit | 73% truk |
+| Saat perkiraan dibuat | Tiba: rata-rata meleset | Susu siap: rata-rata meleset |
+|---|---|---|
+| ETA surat jalan saja (cara lama) | 61,9 menit (selalu terlalu cepat ±1 jam) | — |
+| Rencana H-1, median + simulasi | 31,2 menit | 46,5 menit |
+| **Rencana H-1, ML + simulasi (sekarang)** | **31,2 menit** (seri) | **46,2 menit** (−0,3, belum nyata) |
+| Setelah tombol **Berangkat** | lama perjalanan 13,4 menit (seri) | sisa 23,6 vs 25,3 menit median + simulasi (**−7%, nyata**) |
+| Setelah tombol **Tiba** | — | 14,4 vs 15,4 menit (**−7%, nyata**); rencana lama 97 menit meleset 31,0 |
+| Setelah **Lab lolos** | — | 5,1 vs 6,5 menit (**−22%, nyata**) |
 
-Artinya: rencana H-1 **tidak tepat per truk**, tapi **tidak condong terlalu cepat atau terlalu lambat**, jadi cukup untuk menyusun jadwal blok. Ketepatan per truk didapat di hari H dari tombol Berangkat dan Tiba. Selisih kecil per truk tertutup stok susu.
+Rentang P10–P90 yang ditampilkan ("± menit") cakupannya 79–83% di Oktober. Minggu 25–31 Okt dengan cara lama mereproduksi angka sebelumnya (tiba 29,8, susu siap 42,9 menit).
+
+Artinya: rencana H-1 **tidak tepat per truk** (telat berangkat di data acak, tidak bisa ditebak model apa pun), tapi **tidak condong terlalu cepat atau terlalu lambat**, jadi cukup untuk menyusun jadwal blok. Ketepatan per truk didapat di hari H: setiap tombol membuat ML membaca antrean nyata saat itu, dan di sini ML terbukti lebih tepat dari median.
 
 ### ④ Hari H: kelola truk, lalu jadwal menyesuaikan
 
@@ -214,33 +199,32 @@ Hari H punya dua sisi: **PPIC mengelola truk** (tombol), dan **penjadwal (CP-SAT
 
 #### 1. Tombol per truk
 
-Semua tombol pakai konfirmasi dan ditekan berurutan:
+10 tombol, ditekan berurutan (di luar urutan ditolak). **Jam = jam klik** (atau jam demo); tidak ada isian jam. Isian PPIC hanya berat, hasil lab, dan konfirmasi bay.
 
-```
-Berangkat → Tiba → Timbang → Sampel → Lab lolos / tidak → Masuk bay → Selesai pompa
-```
+| # | Tombol | Isian | Yang terjadi |
+|---|---|---|---|
+| 1 | Berangkat | — | perkiraan tiba = jam berangkat + lama perjalanan (ML) |
+| 2 | Tiba | — | bay **dipesan otomatis**; muncul pill "lebih awal X mnt" kalau tiba sebelum perkiraan |
+| 3 | Timbang masuk | berat truk + susu (kg) | — |
+| 4 | Sampel mulai | — | antre titik sampel (2 titik) |
+| 5 | Sampel selesai | — | perkiraan hasil lab (±37 mnt) |
+| 6 | Hasil lab | Lolos / Tidak lolos | tidak lolos → 0 L, cek kecukupan |
+| 7 | Masuk bay | konfirmasi bay pesanan (bisa ganti bay kosong) | bay terisi; bay masih dipakai / < 10 mnt sejak degassing selesai → ditolak dengan saran bay kosong |
+| 8 | Mulai degassing | — | degasser otomatis dari bay; susu siap = mulai + lama degassing (ML) |
+| 9 | Selesai degassing | — | susu masuk pasokan; bay bebas 10 mnt kemudian |
+| 10 | Timbang keluar | berat truk kosong (kg) | **volume resmi = timbang masuk − timbang keluar** (1 kg = 1 L) → cek kecukupan |
 
-| Tombol | Yang terjadi |
-|---|---|
-| **Berangkat** | perkiraan tiba diganti: jam berangkat asli + tempuh (109 / 169 / 208 menit) |
-| **Tiba** | jam tiba pasti; truk antre timbang |
-| **Timbang** | isi berat truk → volume asli dihitung dan jadi angka resmi |
-| **Sampel** | sampel dikirim ke lab |
-| **Lab lolos** | truk antre bay |
-| **Lab tidak lolos** | susu ditolak → **susu hilang** (lihat bagian 4) |
-| **Masuk bay** | LactIQ menyarankan bay dan tangki (lihat bagian 2) |
-| **Selesai pompa** | susu masuk tangki, siap dipakai |
+**Terlambat** (otomatis: sudah berangkat dan lewat 30 mnt dari perkiraan tiba, atau belum berangkat lewat 60 mnt dari rencana berangkat): tombol berikutnya jadi merah; PPIC cukup menekannya saat truk datang. Kalau truk batal: **Tidak datang** → 0 L.
 
-Tombol tambahan, **hanya muncul di truk bertanda 🔴 Terlambat**:
-
-| Tombol | Yang terjadi |
-|---|---|
-| **Ubah perkiraan tiba** | PPIC mengisi jam tiba baru (mis. setelah menelepon sopir) → jadwal dicek ulang |
-| **Tidak datang** | susu truk dihapus dari hitungan → **susu hilang** |
+**Lebih awal:** kalau truk tiba sebelum perkiraan dan ada bay kosong, muncul kartu **Rekomendasi: majukan susu** (Majukan / Abaikan). Majukan = bay kosong itu dipesan untuk truk ini dan keputusannya dicatat (`advanced_at`).
 
 #### 2. Bongkar (unload): bay dan tangki
 
-**Bay:** truk yang lolos lab duluan masuk duluan, ke bay kosong yang paling lama kosong. Status bay: 🟢 kosong · 🔵 memompa (±42 menit) · 🟡 dibereskan (±10 menit). Kalau semua penuh, truk menunggu.
+**Bay:** dipesan saat Tiba = bay **nomor terkecil** yang kosong saat perkiraan lab lolos (cocok 99,1% riwayat; ketepatan bay simulasi naik dari 25,0% ke 93,0%), dikonfirmasi di Masuk bay. Status bay di halaman Penerimaan: kosong · dipesan · terisi · bersih-bersih (10 menit setelah degassing). Kalau semua penuh, truk menunggu.
+
+**Degasser & tujuan (master `asset_connections`, 100% riwayat):** UB-01/02 → DG-01 → tangki susu mentah (RMT-01/02/03); UB-03/04 → DG-02 → langsung thermizer (TH-01/02). Ditampilkan sebagai info jalur; tidak dipilih PPIC.
+
+**Lab:** satu lab tanpa batas antrean (riwayat: lab tidak pernah antre). Tidak ada data master lab.
 
 **Tangki susu mentah (RMT):** 3 tangki (80.000 / 70.000 / 60.000 L), semuanya tersambung ke kedua thermizer, jadi susu dari tangki mana pun bisa dipakai produksi apa pun.
 
@@ -315,8 +299,7 @@ Contoh FARM-01: Berangkat 05.03 → perkiraan tiba 06.52, malah 13 menit lebih a
        Cek dampak dengan anggapan truk belum datang
        → tertutup stok?  ✅ hanya tanda merah, tidak ada usulan
        → tidak tertutup? ⚠ usulan mundur untuk order yang butuh susunya
-09.15  PPIC menelepon sopir: ban pecah, tiba ±10.30
-       → [Ubah perkiraan tiba] 10.30 → cek dampak ulang → usulan diperbarui
+10.31  Truk datang → PPIC menekan Tiba (merah) → jam klik jadi jam tiba → perkiraan dihitung ulang
 ```
 
 Batas 30 menit dari data: setelah truk berangkat, truk normal paling telat 27 menit dari perkiraan. Truk yang **belum berangkat** ditandai Terlambat kalau sudah 60 menit lewat perkiraan berangkat.
@@ -393,9 +376,9 @@ November belum terjadi, jadi hari H didemokan dengan **jam simulasi**:
 |---|---|---|
 | Telat sedikit | Berangkat / Tiba | tetap |
 | Lab tidak lolos | **Lab tidak lolos** | aman / **mundur** / kurang total |
-| Truk terlambat jauh | 🔴 **Terlambat** otomatis, lalu **Ubah perkiraan tiba** | aman / **mundur** |
+| Truk terlambat jauh | 🔴 **Terlambat** otomatis, tombol Tiba merah | aman / **mundur** |
 | Truk tidak datang | **Tidak datang** | aman / **mundur** / kurang total |
-| Truk datang lebih awal | Berangkat / Tiba | **maju** (order yang menunggu susu) |
+| Truk datang lebih awal | Tiba → kartu **Majukan susu** (bila ada bay kosong) | **maju** (order yang menunggu susu, menunggu #50) |
 | Celah di mesin | otomatis setelah usulan mundur disetujui | **maju** |
 | Susu mendekati batas simpan | alert tangki | **maju** |
 

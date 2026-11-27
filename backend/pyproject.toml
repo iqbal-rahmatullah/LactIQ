@@ -12,10 +12,18 @@ dependencies = [
   "apscheduler>=3.11,<4",
   "ollama>=0.6",
   "openpyxl>=3.1",
+  "pandas>=3.1.1",
+  "scikit-learn>=1.9.1",
+  "lightgbm>=4.7.0",
+  "xgboost>=3.4.1",
+  "catboost>=1.2.10",
 ]
 
 [dependency-groups]
 dev = ["pytest>=9", "ruff>=0.17", "mypy>=2"]
+research = [
+    "optuna>=5.1.0",
+]
 
 [tool.fastapi]
 entrypoint = "app.main:app"
@@ -23,6 +31,8 @@ entrypoint = "app.main:app"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Skrip riset lama disimpan apa adanya sebagai jejak bukti, tidak ikut lint.
+extend-exclude = ["research/arsip"]
 
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B", "SIM", "I", "ASYNC", "FAST"]
@@ -37,8 +47,16 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [[tool.mypy.overrides]]
-module = ["ortools.*", "apscheduler.*"]
+module = [
+  "ortools.*", "apscheduler.*", "pandas.*", "sklearn.*", "joblib.*", "scipy.*",
+  "lightgbm.*", "xgboost.*", "catboost.*", "optuna.*",
+]
 ignore_missing_imports = true
+
+# Kode riset dipanggil app.ml.train hanya saat melatih; tidak ikut diperiksa ketat.
+[[tool.mypy.overrides]]
+module = ["research.*"]
+follow_imports = "skip"
 
 [tool.pytest]
 testpaths = ["tests"]

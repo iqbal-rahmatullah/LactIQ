@@ -18,6 +18,7 @@ export const NAV: NavItem[] = [
     tabs: [
       { to: '/rencana', label: 'Jadwal blok 3 hari' },
       { to: '/rencana/plan', label: 'Plan mingguan' },
+      { to: '/rencana/kecukupan-susu', label: 'Kecukupan susu' },
     ],
   },
   {
@@ -60,5 +61,6 @@ export const SETTINGS: NavItem = {
   tabs: [
     { to: '/pengaturan', label: 'Mesin & pipa' },
     { to: '/pengaturan/aturan', label: 'Aturan & batas' },
+    { to: '/pengaturan/truk', label: 'Truk' },
   ],
 }

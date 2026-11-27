@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { CircleCheck, CircleX, Download, FileSpreadsheet, Upload } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Card, Pill } from '@/components/ui/primitives'
@@ -11,17 +11,37 @@ interface ExcelUploadProps {
   meta: string
   ok?: boolean
   status?: string
+  /** Dummy (halaman yang belum tersambung backend): klik tanpa membaca file. */
   onPick?: () => void
+  /** File .xlsx dipilih atau diseret; backend memproses utuh (semua baris lolos atau tidak ada yang disimpan). */
+  onFile?: (file: File) => void
   action?: ReactNode
 }
 
-/** Masih dummy: file belum dibaca. Nanti backend memproses utuh (semua baris lolos atau tidak ada yang disimpan). */
-export function ExcelUpload({ drop, template, file, meta, ok = true, status, onPick, action }: ExcelUploadProps) {
+export function ExcelUpload({ drop, template, file, meta, ok = true, status, onPick, onFile, action }: ExcelUploadProps) {
+  const input = useRef<HTMLInputElement>(null)
   return (
     <Card className="grid gap-4 lg:grid-cols-[320px_1fr_auto] lg:items-center">
+      <input
+        ref={input}
+        type="file"
+        accept=".xlsx"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) onFile?.(f)
+          e.target.value = ''
+        }}
+      />
       <button
         type="button"
-        onClick={onPick}
+        onClick={() => (onFile ? input.current?.click() : onPick?.())}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault()
+          const f = e.dataTransfer.files[0]
+          if (f) onFile?.(f)
+        }}
         className="flex h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-dashed border-[#9DBBFA] bg-brand-soft/60 text-center transition hover:bg-brand-soft"
       >
         <Upload className="size-6 text-brand" aria-hidden />

@@ -1,11 +1,12 @@
 import { Suspense } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router'
-import { Bell, Clock3, Milk, Settings } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useRevalidator } from 'react-router'
+import { Bell, Clock3, FastForward, Milk, Settings } from 'lucide-react'
 import { LoadingBarContainer } from 'react-top-loading-bar'
 import { cn } from '@/lib/cn'
-import { NOW_LABEL } from '@/mocks/plant'
+import { clockLabel, useClock } from '@/stores/clock'
 import { Toaster } from '@/components/ui/Toaster'
 import { ProposalDialog } from '@/features/produksi/ProposalDialog'
+import { MilkAlertBanner } from '@/features/rencana/MilkAlertBanner'
 import { SensorDialog } from '@/features/produksi/SensorDialog'
 import { NAV, SETTINGS, type NavItem } from './nav'
 import { PageFallback, RouteProgress } from './TopLoader'
@@ -20,6 +21,31 @@ function Logo() {
       </span>
       <span className="text-lg font-extrabold tracking-tight">LactIQ</span>
     </Link>
+  )
+}
+
+/** Jam demo: tombol hari H mencatat jam ini. Maju 15 menit lalu data halaman dimuat ulang. */
+function DemoClock() {
+  const iso = useClock((s) => s.iso)
+  const advance = useClock((s) => s.advance)
+  const { revalidate } = useRevalidator()
+  return (
+    <span className="hidden items-center gap-1.5 rounded-full bg-white py-1 pr-1 pl-3 text-xs font-bold ring-1 ring-line md:flex">
+      <Clock3 className="size-4 text-brand" aria-hidden />
+      {clockLabel(iso)}
+      <button
+        type="button"
+        onClick={() => {
+          advance(15)
+          void revalidate()
+        }}
+        className="ml-1 flex cursor-pointer items-center gap-1 rounded-full bg-brand-soft px-2 py-1 text-brand hover:bg-brand hover:text-white"
+        aria-label="Majukan jam demo 15 menit"
+      >
+        <FastForward className="size-3.5" aria-hidden />
+        15 mnt
+      </button>
+    </span>
   )
 }
 
@@ -81,10 +107,7 @@ export function AppShell() {
               })}
             </nav>
             <div className="ml-auto flex items-center gap-2 lg:ml-0">
-              <span className="hidden items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-bold ring-1 ring-line md:flex">
-                <Clock3 className="size-4 text-brand" aria-hidden />
-                {NOW_LABEL}
-              </span>
+              <DemoClock />
               <button
                 type="button"
                 className="relative grid size-10 cursor-pointer place-items-center rounded-full bg-white ring-1 ring-line hover:text-brand"
@@ -116,6 +139,7 @@ export function AppShell() {
 
         <main className="mx-auto max-w-[1600px] px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pt-7 lg:pb-12">
           {current && <SubNav item={current} />}
+          <MilkAlertBanner />
           <Suspense fallback={<PageFallback />}>
             <Outlet />
           </Suspense>

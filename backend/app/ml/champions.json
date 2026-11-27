@@ -1,0 +1,83 @@
+{
+ "aturan": "ML kecuali median menang nyata",
+ "tahap": {
+  "telat_sj": {
+   "mode": "rencana",
+   "pakai": "ml",
+   "model": "XGBoost",
+   "hasil_uji": "seri",
+   "mae_median": 31.23,
+   "mae_ml": 31.22
+  },
+  "tempuh": {
+   "mode": "hari_h",
+   "pakai": "ml",
+   "model": "ExtraTrees",
+   "hasil_uji": "seri",
+   "mae_median": 13.38,
+   "mae_ml": 13.39
+  },
+  "ambil_sampel": {
+   "mode": "rencana",
+   "pakai": "ml",
+   "model": "LightGBM",
+   "hasil_uji": "seri",
+   "mae_median": 1.74,
+   "mae_ml": 1.74
+  },
+  "uji_lab": {
+   "mode": "rencana",
+   "pakai": "ml",
+   "model": "XGBoost",
+   "hasil_uji": "seri",
+   "mae_median": 9.75,
+   "mae_ml": 9.75
+  },
+  "degassing": {
+   "mode": "rencana",
+   "pakai": "ml",
+   "model": "Gabungan boosting",
+   "hasil_uji": "ML lebih baik",
+   "mae_median": 4.37,
+   "mae_ml": 3.27
+  }
+ },
+ "hari_h": {
+  "berangkat": {
+   "metode": "Hibrida",
+   "model_hibrida": "Hibrida: XGBoost",
+   "mae": 23.61,
+   "mae_median_simulasi": 25.29
+  },
+  "tiba": {
+   "metode": "Hibrida",
+   "model_hibrida": "Hibrida: XGBoost",
+   "mae": 14.42,
+   "mae_median_simulasi": 15.44
+  },
+  "lab_lolos": {
+   "metode": "Hibrida",
+   "model_hibrida": "Hibrida: XGBoost",
+   "mae": 5.06,
+   "mae_median_simulasi": 6.48
+  }
+ },
+ "rentang": {
+  "tiba_rencana": [
+   -50.0,
+   49.0
+  ],
+  "susu_siap_rencana": [
+   -89.0,
+   62.0
+  ],
+  "tiba_setelah_berangkat": [
+   -22.0,
+   21.0
+  ],
+  "susu_siap_setelah_tiba": [
+   -19.0,
+   26.0
+  ]
+ }
+}

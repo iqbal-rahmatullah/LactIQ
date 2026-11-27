@@ -1,25 +1,16 @@
 import { useState } from 'react'
-import { CircleCheck, CircleX, FlaskConical, Hourglass, Scale, TriangleAlert, Truck as TruckIcon } from 'lucide-react'
-import { Button, Field, MachineImg, Pill, Progress } from '@/components/ui/primitives'
-import { tankFile } from '@/lib/machines'
+import { Ban, CircleCheck, CircleX, Clock3, FlaskConical, Hourglass, Milk, Route, Scale, TestTube, TriangleAlert, Truck as TruckIcon, Warehouse, Wind } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { Button, ButtonLink, Field, MachineImg, Progress } from '@/components/ui/primitives'
 import { Dialog } from '@/components/ui/Dialog'
 import { Stepper } from '@/components/ui/Stepper'
-import { lateVsSchedule, truckSteps } from './truckSteps'
+import { api, errorText, type Trip, type TruckEventKind } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { num } from '@/lib/format'
-import { NOW_TIME } from '@/mocks/plant'
-import { useProduction } from '@/stores/production'
-import { useReceiving } from '@/stores/receiving'
+import { jamWib, num } from '@/lib/format'
+import { useClock } from '@/stores/clock'
 import { useSettings } from '@/stores/settings'
 import { useToast } from '@/stores/toast'
-import type { Truck } from '@/types/domain'
-
-const NOW = NOW_TIME
-const minutesBetween = (a: string, b: string) => {
-  const [h1, m1] = a.split('.').map(Number)
-  const [h2, m2] = b.split('.').map(Number)
-  return Math.max(0, h2 * 60 + m2 - (h1 * 60 + m1))
-}
+import { BAYS, EVENT_OF, routeOf, truckSteps, type StageKey } from './truckSteps'
 
 export function WaitBudget({ used, projected }: { used: number; projected?: number }) {
   const limit = useSettings((s) => s.tolerance_time_min)
@@ -39,29 +30,89 @@ export function WaitBudget({ used, projected }: { used: number; projected?: numb
         {projected !== undefined && (
           <span
             className="absolute top-0 h-3 rounded-full bg-brand/25"
-            style={{ left: `${(used / limit) * 100}%`, width: `${((projected - used) / limit) * 100}%` }}
+            style={{ left: `${(used / limit) * 100}%`, width: `${(Math.max(0, projected - used) / limit) * 100}%` }}
           />
         )}
       </div>
       <p className="mt-1.5 text-[11px] text-muted">
-        {projected !== undefined ? `Perkiraan sampai bongkar: ${projected} menit. ` : ''}Batas diatur di Pengaturan. Kalau terlewat, susu perlu dicek ulang QA.
+        {projected !== undefined ? `Perkiraan sampai masuk bay: ${projected} menit. ` : ''}Batas diatur di Pengaturan. Kalau terlewat, susu perlu dicek ulang
+        QA.
       </p>
     </div>
   )
 }
 
-type Kind = 'datang' | 'lab' | 'hasil'
+export type DialogKind = StageKey | 'tidak_datang'
 
-export function TruckDialog({ truck, kind, onClose }: { truck: Truck | null; kind: Kind | null; onClose: () => void }) {
-  const { datang, masukLab, hasilLab } = useReceiving()
-  const propose = useProduction((s) => s.propose)
-  const lateTolerance = useSettings((s) => s.late_tolerance_min)
+const META: Record<DialogKind, [title: string, icon: LucideIcon]> = {
+  berangkat: ['Truk berangkat', Route],
+  tiba: ['Truk tiba', TruckIcon],
+  timbang_masuk: ['Timbang masuk', Scale],
+  sampel_mulai: ['Sampel mulai', TestTube],
+  sampel_selesai: ['Sampel selesai, dikirim ke lab', TestTube],
+  lab_lolos: ['Hasil lab', FlaskConical],
+  masuk_bay: ['Masuk bay', Warehouse],
+  degassing_mulai: ['Mulai degassing', Wind],
+  susu_siap: ['Selesai degassing', Milk],
+  timbang_keluar: ['Timbang keluar', Scale],
+  tidak_datang: ['Truk tidak datang', Ban],
+}
+
+const minutes = (a: string, b: string) => Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60_000))
+const at = (iso: string | null) => (iso ? jamWib(iso) : '—')
+
+/** Pesan setelah tombol: angka dari perkiraan baru backend. */
+function message(jenis: TruckEventKind, t: Trip) {
+  const id = t.delivery_id
+  switch (jenis) {
+    case 'berangkat':
+      return `${id} berangkat ${at(t.berangkat.jam)}. Perkiraan tiba ${at(t.tiba.jam)}.`
+    case 'tiba':
+      return `${id} tiba ${at(t.tiba.jam)}. Perkiraan susu siap ${at(t.susu_siap.jam)}.`
+    case 'timbang_masuk':
+    case 'sampel_mulai':
+    case 'sampel_selesai':
+      return `${id} tercatat. Perkiraan lolos lab ${at(t.lab_lolos.jam)}, susu siap ${at(t.susu_siap.jam)}.`
+    case 'lab_lolos':
+      return `${id} lolos lab. Perkiraan masuk ${t.bay_id ?? 'bay'} ${at(t.masuk_bay.jam)}, susu siap ${at(t.susu_siap.jam)}.`
+    case 'lab_gagal':
+      return `${id} tidak lolos lab. ${num(t.planned_volume_l)} L tidak dibongkar.`
+    case 'masuk_bay':
+      return `${id} masuk ${t.bay_id}. Perkiraan susu siap ${at(t.susu_siap.jam)}.`
+    case 'degassing_mulai':
+      return `${id} mulai degassing di ${t.degassing_id}. Perkiraan susu siap ${at(t.susu_siap.jam)}.`
+    case 'degassing_selesai':
+      return `${id} selesai degassing ${at(t.susu_siap.jam)}. Susu masuk pasokan; timbang keluar untuk volume resmi.`
+    case 'timbang_keluar':
+      return `${id} timbang keluar. Volume resmi ${num(t.received_volume_l ?? 0)} L.`
+    case 'majukan':
+      return `${id} dimajukan ke ${t.bay_pesanan ?? 'bay'}.`
+    case 'tidak_datang':
+      return `${id} ditandai tidak datang. ${num(t.planned_volume_l)} L dihapus dari hitungan susu.`
+  }
+}
+
+export function TruckDialog({
+  truck,
+  kind,
+  busyBays,
+  onClose,
+  onDone,
+}: {
+  truck: Trip | null
+  kind: DialogKind | null
+  /** Bay yang masih dipakai truk lain (termasuk 10 mnt bersih-bersih): bay → keterangan. */
+  busyBays: Record<string, string>
+  onClose: () => void
+  onDone: () => void
+}) {
   const push = useToast((s) => s.push)
-  const targetLevel = useProduction((s) => (truck ? (s.machines[truck.targetTank]?.level ?? 0) : 0))
-  const [weight, setWeight] = useState(0)
-  const [result, setResult] = useState<'lolos' | 'tidak'>('lolos')
-  const [reason, setReason] = useState('')
-  const [altTank, setAltTank] = useState(false)
+  const now = useClock((s) => s.iso)
+  const [weight, setWeight] = useState('')
+  const [lab, setLab] = useState<'lolos' | 'gagal'>('lolos')
+  const reserved = truck?.bay_pesanan ?? truck?.bay_id
+  const [bay, setBay] = useState(reserved && !busyBays[reserved] ? reserved : (BAYS.find((b) => !busyBays[b]) ?? 'UB-01'))
+  const [saving, setSaving] = useState(false)
   if (!truck || !kind)
     return (
       <Dialog open={false} onClose={onClose} title="">
@@ -69,227 +120,209 @@ export function TruckDialog({ truck, kind, onClose }: { truck: Truck | null; kin
       </Dialog>
     )
 
-  const used = truck.arrivedAt ? minutesBetween(truck.arrivedAt, NOW) : 0
-  const tankFull = targetLevel > 0.4
-  const finish = () => {
-    setReason('')
-    setResult('lolos')
-    setAltTank(false)
+  const [title, Icon] = META[kind]
+  const jenis: TruckEventKind = kind === 'tidak_datang' ? kind : kind === 'lab_lolos' ? (lab === 'lolos' ? 'lab_lolos' : 'lab_gagal') : EVENT_OF[kind]
+  const kg = weight ? Number(weight) : null
+  const gross = truck.gross_weight_kg
+  const volume = kind === 'timbang_keluar' && kg !== null && gross !== null && kg < gross ? gross - kg : null
+  const needsWeight = (kind === 'timbang_masuk' || kind === 'timbang_keluar') && !kg
+  const badTare = kind === 'timbang_keluar' && kg !== null && gross !== null && kg >= gross
+  const route = routeOf(kind === 'masuk_bay' ? bay : truck.bay_id)
+  const arrived = truck.tiba.asli && truck.tiba.jam
+  const save = async () => {
+    setSaving(true)
+    const res = await api
+      .POST('/api/truck-trips/{delivery_id}/events', {
+        params: { path: { delivery_id: truck.delivery_id }, query: { sekarang: now } },
+        body: {
+          jenis,
+          bay_id: kind === 'masuk_bay' ? bay : undefined,
+          gross_weight_kg: kind === 'timbang_masuk' && kg ? kg : undefined,
+          tare_weight_kg: kind === 'timbang_keluar' && kg ? kg : undefined,
+        },
+      })
+      .catch(() => null)
+    setSaving(false)
+    if (!res?.data) {
+      push(errorText(res?.error), 'danger')
+      return
+    }
+    push(message(jenis, res.data as Trip), jenis === 'lab_gagal' || jenis === 'tidak_datang' ? 'danger' : 'ok')
+    onDone()
     onClose()
-  }
-
-  if (kind === 'datang') {
-    const kg = weight || Math.round(truck.volumeL * 1.0016)
-    const lateMin = lateVsSchedule(truck)
-    const reschedule = lateMin >= lateTolerance
-    return (
-      <Dialog
-        open
-        onClose={finish}
-        icon={TruckIcon}
-        title={`Truk datang · ${truck.id} ${truck.farm}`}
-        sub={`Jadwal ${truck.scheduledAt} · surat jalan ${num(truck.volumeL)} L · tujuan ${truck.targetTank}`}
-        size="lg"
-        footer={
-          <>
-            <span className="mr-auto text-xs text-muted">Berikutnya: ambil sampel, lalu klik Masuk lab.</span>
-            <Button variant="secondary" onClick={finish}>
-              Batal
-            </Button>
-            <Button
-              icon={CircleCheck}
-              onClick={() => {
-                datang(truck.id, NOW, kg)
-                if (reschedule)
-                  propose({
-                    kind: 'truk-telat',
-                    truckId: truck.id,
-                    title: `${truck.id} tiba telat ${lateMin} menit`,
-                    reason: `tiba ${NOW}, jadwal ${truck.scheduledAt}`,
-                    lateMin,
-                  })
-                push(
-                  `${truck.id} tercatat datang ${NOW}.${reschedule ? ' Usulan jadwal disusun.' : ' Waktu tunggu mulai dihitung.'}`,
-                  reschedule ? 'info' : 'ok',
-                )
-                finish()
-              }}
-            >
-              Simpan: truk datang
-            </Button>
-          </>
-        }
-      >
-        <Stepper steps={truckSteps({ ...truck, status: 'datang', arrivedAt: NOW })} className="mb-5" />
-        {lateMin > 0 && (
-          <p
-            className={cn(
-              'mb-4 flex items-start gap-2 rounded-2xl p-3.5 text-[13px] font-semibold',
-              reschedule ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn',
-            )}
-          >
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-            Tiba {NOW}, telat {lateMin} menit dari jadwal {truck.scheduledAt}.{' '}
-            {reschedule
-              ? `Lewat toleransi ${lateTolerance} menit, jadi setelah disimpan LactIQ menyusun usulan jadwal.`
-              : `Masih dalam toleransi ${lateTolerance} menit, jadwal tidak diubah.`}
-          </p>
-        )}
-        <div className="grid gap-4 sm:grid-cols-[1fr_1.2fr]">
-          <div className="flex flex-col items-center gap-3 rounded-2xl bg-bg p-4">
-            <MachineImg file="truk.png" alt="Truk tangki" className="h-24 w-full" />
-            <Field label="Jam datang" value={NOW} note="Terisi otomatis saat tombol diklik. Bisa dikoreksi." />
-          </div>
-          <div className="flex flex-col gap-3">
-            <label className="rounded-2xl bg-bg p-3.5">
-              <span className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-muted uppercase">
-                <Scale className="size-4" aria-hidden /> Hasil timbang (kg)
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={kg}
-                onChange={(e) => setWeight(Number(e.target.value))}
-                className="mt-1 w-full bg-transparent text-xl font-extrabold outline-none"
-              />
-              <Pill tone="ok" className="mt-1">
-                Sesuai surat jalan
-              </Pill>
-            </label>
-            <WaitBudget used={0} projected={38} />
-          </div>
-        </div>
-      </Dialog>
-    )
-  }
-
-  if (kind === 'lab') {
-    return (
-      <Dialog
-        open
-        onClose={finish}
-        icon={FlaskConical}
-        tone="lab"
-        title={`Sampel masuk lab · ${truck.id} ${truck.farm}`}
-        sub={`Datang ${truck.arrivedAt} · tujuan ${altTank ? 'SFP-11' : truck.targetTank}`}
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={finish}>
-              Batal
-            </Button>
-            <Button
-              icon={CircleCheck}
-              onClick={() => {
-                masukLab(truck.id, NOW)
-                push(`Sampel ${truck.id} masuk lab ${NOW}. Perkiraan hasil 28 menit lagi.`)
-                finish()
-              }}
-            >
-              Simpan: masuk lab
-            </Button>
-          </>
-        }
-      >
-        <Stepper steps={truckSteps({ ...truck, status: 'lab', labInAt: NOW })} className="mb-5" />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Perkiraan hasil lab" value="10.58 · 28 mnt" icon={FlaskConical} right={<Pill tone="violet">dari 20 uji</Pill>} />
-          <div className={cn('flex items-center gap-3 rounded-2xl p-3.5 ring-2', tankFull && !altTank ? 'bg-warn-soft ring-warn-dot' : 'bg-ok-soft ring-ok')}>
-            <MachineImg file={tankFile('tangki', altTank ? 0 : targetLevel)} alt="" className="h-16 w-11" />
-            <div className="text-[13px]">
-              <div className="font-extrabold">{altTank ? 'SFP-11 · kosong' : `${truck.targetTank} · tangki tujuan`}</div>
-              <div className="text-muted">{tankFull && !altTank ? 'Masih terisi, kosong sekitar 11.30' : 'Siap menerima'}</div>
-            </div>
-          </div>
-        </div>
-        {tankFull && !altTank && (
-          <div className="mt-3 flex flex-col gap-3 rounded-2xl bg-warn-soft p-3.5 text-[13px] text-warn sm:flex-row sm:items-center">
-            <TriangleAlert className="size-5 shrink-0" aria-hidden />
-            <span className="flex-1">
-              <b>Tangki tujuan masih terisi.</b> Truk harus menunggu tangki kosong; waktu tunggu tetap berjalan. SFP-11 kosong dan sudah CIP.
-            </span>
-            <Button size="sm" variant="secondary" onClick={() => setAltTank(true)}>
-              Pakai SFP-11
-            </Button>
-          </div>
-        )}
-        <div className="mt-3">
-          <WaitBudget used={used} projected={used + 30} />
-        </div>
-      </Dialog>
-    )
   }
 
   return (
     <Dialog
       open
-      onClose={finish}
-      icon={FlaskConical}
-      tone="lab"
-      title={`Hasil lab · ${truck.id} ${truck.farm}`}
-      sub={`Masuk lab ${truck.labInAt} · uji ${minutesBetween(truck.labInAt ?? NOW, NOW)} menit · tujuan ${truck.targetTank}`}
+      onClose={onClose}
+      icon={Icon}
+      tone={kind === 'lab_lolos' || kind === 'sampel_mulai' || kind === 'sampel_selesai' ? 'lab' : undefined}
+      title={`${title} · ${truck.delivery_id} ${truck.farm_id}`}
+      sub={`Surat jalan ${truck.delivery_note_no} · ${num(truck.planned_volume_l)} L · ETA surat jalan ${jamWib(truck.eta_delivery_note)}`}
+      size="lg"
       footer={
         <>
-          <span className="mr-auto text-xs text-muted">
-            {result === 'lolos' ? 'Kalau Lolos, bongkar disiapkan otomatis.' : 'Kalau Tidak lolos, bay dan tangki dibebaskan.'}
-          </span>
-          <Button variant="secondary" onClick={finish}>
+          <Button variant="secondary" onClick={onClose}>
             Batal
           </Button>
           <Button
-            variant={result === 'lolos' ? 'primary' : 'danger'}
+            variant={jenis === 'lab_gagal' || jenis === 'tidak_datang' ? 'danger' : 'primary'}
             icon={CircleCheck}
-            onClick={() => {
-              hasilLab(truck.id, result, reason)
-              if (result === 'tidak')
-                propose({ kind: 'lab-gagal', truckId: truck.id, title: `${truck.id} tidak lolos lab`, reason: reason.trim() || 'Tidak lolos lab' })
-              push(
-                result === 'lolos' ? `${truck.id} lolos lab. Bongkar disiapkan di ${truck.bay}.` : `${truck.id} tidak lolos lab. Muatan tidak dibongkar.`,
-                result === 'lolos' ? 'ok' : 'danger',
-              )
-              finish()
-            }}
+            disabled={saving || needsWeight || badTare}
+            onClick={save}
           >
-            Simpan hasil lab
+            {saving ? 'Menyimpan…' : `Simpan: ${title.toLowerCase()}`}
           </Button>
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Hasil lab">
-        {(
-          [
-            ['lolos', 'Lolos', 'Susu boleh dibongkar', CircleCheck, 'ok'],
-            ['tidak', 'Tidak lolos', 'Muatan tidak dibongkar', CircleX, 'danger'],
-          ] as const
-        ).map(([v, t, s, Icon, tone]) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={result === v}
-            onClick={() => setResult(v)}
-            className={cn(
-              'flex cursor-pointer flex-col items-center gap-2 rounded-3xl p-5 text-center ring-2 transition',
-              result === v ? (tone === 'ok' ? 'bg-ok-soft ring-ok' : 'bg-danger-soft ring-danger') : 'bg-white ring-line hover:ring-brand/40',
-            )}
-          >
-            <Icon className={cn('size-10', result === v ? (tone === 'ok' ? 'text-ok' : 'text-danger') : 'text-slate-400')} aria-hidden />
-            <span className={cn('text-lg font-extrabold', result === v && (tone === 'ok' ? 'text-ok' : 'text-danger'))}>{t}</span>
-            <span className="text-xs text-muted">{s}</span>
-          </button>
-        ))}
+      <Stepper steps={truckSteps(truck)} className="mb-5" />
+      {(jenis === 'tidak_datang' || jenis === 'lab_gagal') && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-danger-soft p-3.5 text-[13px] font-semibold text-danger">
+          <TriangleAlert className="size-4 shrink-0" aria-hidden />
+          <p className="min-w-48 flex-1">
+            Susu {num(truck.planned_volume_l)} L dari truk ini keluar dari pasokan. LactIQ langsung mengecek kecukupan susu minggu ini; kalau kurang,
+            muncul peringatan merah.
+          </p>
+          <ButtonLink to="/rencana/kecukupan-susu" variant="secondary" size="sm">
+            Buka Kecukupan susu
+          </ButtonLink>
+        </div>
+      )}
+      <div className="grid gap-4 sm:grid-cols-[1fr_1.2fr]">
+        <div className="flex flex-col items-center gap-3 rounded-2xl bg-bg p-4">
+          <MachineImg
+            file={kind === 'masuk_bay' || kind === 'susu_siap' || kind === 'degassing_mulai' ? 'bay.png' : 'truk.png'}
+            alt=""
+            className="h-24 w-full"
+          />
+          <p className="flex w-full items-center gap-2 text-sm font-bold text-ink">
+            <Clock3 className="size-4 text-brand" aria-hidden />
+            Jam tercatat otomatis: {jamWib(now)}
+          </p>
+        </div>
+        <div className="flex flex-col gap-3">
+          {kind === 'berangkat' && truck.tiba.jam && (
+            <Field
+              label="Perkiraan tiba sekarang"
+              value={jamWib(truck.tiba.jam)}
+              icon={TruckIcon}
+              note="Setelah disimpan, dihitung ulang dari jam berangkat + lama perjalanan."
+            />
+          )}
+          {kind === 'tiba' && truck.susu_siap.jam && (
+            <Field
+              label="Perkiraan susu siap"
+              value={jamWib(truck.susu_siap.jam)}
+              icon={Milk}
+              note="Setelah disimpan, antrean timbang, lab, dan bay dihitung ulang."
+            />
+          )}
+          {(kind === 'timbang_masuk' || kind === 'timbang_keluar') && (
+            <label className="rounded-2xl bg-bg p-3.5">
+              <span className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-muted uppercase">
+                <Scale className="size-4" aria-hidden /> {kind === 'timbang_masuk' ? 'Berat truk + susu (kg)' : 'Berat truk kosong (kg)'}
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={weight}
+                onChange={(e) => setWeight(e.target.value)}
+                className="mt-1 w-full bg-transparent text-xl font-extrabold outline-none"
+                aria-label={kind === 'timbang_masuk' ? 'Berat timbang masuk' : 'Berat timbang keluar'}
+              />
+              <span className="text-xs text-muted">
+                {kind === 'timbang_masuk'
+                  ? 'Volume resmi dihitung saat timbang keluar (timbang masuk − timbang keluar, 1 kg = 1 L).'
+                  : `Timbang masuk tadi ${gross !== null ? `${num(gross)} kg` : '—'}.`}
+              </span>
+            </label>
+          )}
+          {kind === 'timbang_keluar' && (
+            <Field
+              label="Volume resmi"
+              value={volume !== null ? `${num(volume)} L` : badTare ? 'Berat keluar harus < berat masuk' : '—'}
+              icon={Milk}
+              note={volume !== null ? `Rencana ${num(truck.planned_volume_l)} L · selisih ${volume >= truck.planned_volume_l ? '+' : ''}${num(volume - truck.planned_volume_l)} L` : undefined}
+            />
+          )}
+          {route && (kind === 'masuk_bay' || kind === 'degassing_mulai') && (
+            <p className="flex items-center gap-2 rounded-2xl bg-brand-soft p-3 text-[13px] font-bold text-brand">
+              <Route className="size-4 shrink-0" aria-hidden />
+              {kind === 'masuk_bay' ? bay : truck.bay_id} → {route.dg} → {route.tujuan}
+            </p>
+          )}
+          {kind === 'lab_lolos' && (
+            <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Hasil lab">
+              {(
+                [
+                  ['lolos', 'Lolos', 'Susu boleh dibongkar', CircleCheck, 'ok'],
+                  ['gagal', 'Tidak lolos', 'Muatan tidak dibongkar', CircleX, 'danger'],
+                ] as const
+              ).map(([v, t, s, I, tone]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={lab === v}
+                  onClick={() => setLab(v)}
+                  className={cn(
+                    'flex cursor-pointer flex-col items-center gap-2 rounded-3xl p-4 text-center ring-2 transition',
+                    lab === v ? (tone === 'ok' ? 'bg-ok-soft ring-ok' : 'bg-danger-soft ring-danger') : 'bg-white ring-line hover:ring-brand/40',
+                  )}
+                >
+                  <I className={cn('size-8', lab === v ? (tone === 'ok' ? 'text-ok' : 'text-danger') : 'text-muted')} aria-hidden />
+                  <span className={cn('font-extrabold', lab === v && (tone === 'ok' ? 'text-ok' : 'text-danger'))}>{t}</span>
+                  <span className="text-xs text-muted">{s}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {kind === 'masuk_bay' && (
+            <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Pilih bay">
+              {BAYS.map((b) => {
+                const used = busyBays[b]
+                return (
+                  <button
+                    key={b}
+                    type="button"
+                    role="radio"
+                    aria-checked={bay === b}
+                    disabled={Boolean(used)}
+                    onClick={() => setBay(b)}
+                    className={cn(
+                      'flex cursor-pointer flex-col items-center gap-1 rounded-2xl p-2.5 text-xs font-extrabold ring-2 transition disabled:cursor-not-allowed disabled:opacity-50',
+                      bay === b ? 'bg-brand-soft ring-brand' : 'bg-white ring-line hover:ring-brand/40',
+                    )}
+                  >
+                    <MachineImg file={used ? 'bay.png' : 'bay-kosong.png'} alt="" className="h-10 w-full" />
+                    {b}
+                    <span className="font-semibold text-muted">{used ? used : b === reserved ? 'dipesan saat Tiba' : 'kosong'}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {arrived && !truck.masuk_bay.asli && kind !== 'tiba' && (
+            <WaitBudget
+              used={minutes(truck.tiba.jam ?? now, now)}
+              projected={truck.masuk_bay.jam ? minutes(truck.tiba.jam ?? now, truck.masuk_bay.jam) : undefined}
+            />
+          )}
+          {kind === 'tiba' && truck.bay_pesanan === null && (
+            <Field label="Bay" value="Dipesan otomatis" icon={Warehouse} note="Bay kosong nomor terkecil saat perkiraan lab lolos. Dikonfirmasi saat Masuk bay." />
+          )}
+          {kind === 'susu_siap' && truck.susu_siap.jam && (
+            <Field
+              label="Perkiraan selesai degassing"
+              value={jamWib(truck.susu_siap.jam)}
+              icon={Milk}
+              note="Susu masuk pasokan setelah disimpan. Bay bebas 10 menit kemudian."
+            />
+          )}
+        </div>
       </div>
-      <label className="mt-4 block">
-        <span className="text-[13px] font-bold">
-          Alasan <span className="font-medium text-muted">(opsional)</span>
-        </span>
-        <input
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="Contoh: antibiotik positif, TPC tinggi"
-          className="mt-1.5 h-12 w-full rounded-2xl bg-white px-4 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-brand"
-        />
-      </label>
     </Dialog>
   )
 }

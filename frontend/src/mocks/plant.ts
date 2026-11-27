@@ -3,6 +3,9 @@ import type { Machine, Pipe } from '@/types/domain'
 export const NOW_TIME = '10.30'
 export const NOW_LABEL = `Rab, 11 Nov 2026 · ${NOW_TIME}`
 export const NOW_HOUR = 10.5
+/** Jam demo yang sama dalam format API (WIB berzona) dan hari produksinya. */
+export const NOW_ISO = '2026-11-11T10:30:00+07:00'
+export const DEMO_DAY = '2026-11-11'
 
 const m = (id: string, kind: Machine['kind'], name: string, extra: Partial<Machine> = {}): Machine => ({
   id,
@@ -83,7 +86,8 @@ const p = (from: string, to: string, kind: Pipe['kind'], flowing: boolean): Pipe
   name: `Pipa ${from} → ${to}`,
 })
 
-/** "SFP" adalah node gabungan 15 tangki simpan di diagram. */
+/** "SFP" adalah node gabungan 15 tangki simpan di diagram. Penerimaan sesuai `asset_connections`:
+ * UB-01/02 → DG-01 → RMT-01/02/03; UB-03/04 → DG-02 → langsung TH-01/02 (bay → DG dari riwayat). */
 export const PIPES: Pipe[] = [
   p('UB-01', 'DG-01', 'susu', false),
   p('UB-02', 'DG-01', 'susu', false),
@@ -91,9 +95,14 @@ export const PIPES: Pipe[] = [
   p('UB-04', 'DG-02', 'susu', false),
   p('DG-01', 'RMT-01', 'susu', false),
   p('DG-01', 'RMT-02', 'susu', false),
-  p('DG-02', 'RMT-03', 'susu', false),
+  p('DG-01', 'RMT-03', 'susu', false),
+  p('DG-02', 'TH-01', 'susu', false),
+  p('DG-02', 'TH-02', 'susu', false),
   p('RMT-01', 'TH-01', 'susu', true),
+  p('RMT-01', 'TH-02', 'susu', false),
   p('RMT-02', 'TH-01', 'susu', false),
+  p('RMT-02', 'TH-02', 'susu', false),
+  p('RMT-03', 'TH-01', 'susu', false),
   p('RMT-03', 'TH-02', 'susu', false),
   p('TH-01', 'SEP-01', 'susu', true),
   p('TH-02', 'SEP-02', 'susu', false),

@@ -9,8 +9,15 @@ secrets/*
 
 # Data mitra mentah (rahasia)
 data/raw/
+dataset/
 *.xlsx
 !**/templates/*.xlsx
+
+# Turunan data mitra: model ML, keluaran riset, log CatBoost
+backend/models/
+backend/research/out/
+*.joblib
+catboost_info/
 
 # Node / frontend
 node_modules/

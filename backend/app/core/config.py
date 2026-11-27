@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen3:8b"
     solver_max_seconds: float = 10.0
     wait_limit_minutes: int = 120
+    # Folder dataset mitra (03/04 riwayat, 02 stok awal). Di luar repo karena rahasia.
+    data_dir: Path | None = None
+    # Folder model ML hasil `python -m app.ml.train` (tidak di-commit).
+    model_dir: Path = Path("models")
 
 
 @lru_cache

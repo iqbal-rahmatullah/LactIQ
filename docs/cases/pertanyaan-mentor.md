@@ -29,17 +29,19 @@ Daftar hal yang perlu dikonfirmasi ke mentor / mitra sebelum receiving dan penja
 
 **Contoh kasus:** minggu 1 November, susu dari truk 6.056.583 L, kebutuhan 6.150.154 L → truk saja **kurang 93.571 L**. Kalau stok awal tidak menutup (atau ada truk gagal lab / tidak datang), susu seminggu kurang.
 
-**Rencana LactIQ:** muncul alert, PPIC memilih:
-- **A. Tambah truk.** LactIQ menghitung jumlahnya (93.571 L ≈ 4 truk @ ±27.400 L).
-- **B. Kurangi target pack.** LactIQ menunjuk produk: kemasan 1 L dulu (paling banyak memakai susu per pack), maks 10% per produk. Contoh minggu 1: 6 produk kemasan 1 L, total 93.571 pack.
-- A dan B boleh digabung.
+**Yang sudah dibuat (27 Nov):** cek mingguan `sisa minggu lalu + diterima + akan datang − kebutuhan`, dihitung ulang setiap tombol truk. Kalau kurang, banner merah di semua halaman → halaman **Rencana › Kecukupan susu**, PPIC memilih:
+- **A. Minta pasokan susu.** LactIQ menghitung jumlah truk (kekurangan ÷ ±27.400 L) di jam ETA paling sepi; PPIC mengonfirmasi ke farm.
+- **B. Mundurkan order ke minggu depan.** Potong rata, pack yang dipotong tampil sebagai "hasil mundur" di minggu depan (target asli tetap terlihat).
+- **C. Kurangi target.** Potong rata, tidak dipindah.
+
+Yang menyetujui: **PPIC langsung** (keputusan owner, sementara).
 
 **Pertanyaan:**
 1. Di pabrik, kalau susu kurang, **biasanya ditangani bagaimana**: tambah truk / beli susu dari luar, kurangi target, atau keduanya?
 2. Kalau **tambah truk**: bisa di minggu yang sama? Berapa lama dari minta sampai truk datang?
 3. Kalau **target dikurangi**: sisa target **dibawa ke minggu berikutnya**, atau **hilang** (tidak diproduksi)?
-4. Produk mana yang **dikurangi duluan**? Ada prioritas (misalnya ekspor didahulukan, atau produk tertentu tidak boleh kurang)? Apakah aturan kami (kemasan 1 L dulu, maks 10% per produk) masuk akal?
-5. Siapa yang **memutuskan**: PPIC sendiri, atau perlu persetujuan atasan / bagian sales?
+4. Produk mana yang **dikurangi duluan**? Ada prioritas (misalnya ekspor didahulukan, atau produk tertentu tidak boleh kurang)? Apakah aturan kami (semua SKU turun dengan persen yang sama) masuk akal?
+5. Siapa yang **memutuskan**: PPIC sendiri, atau perlu persetujuan atasan / bagian sales? *(prototipe: PPIC langsung)*
 
 ## 4. Jadwal produksi: pembagian blok dan ukuran order
 
@@ -76,7 +78,7 @@ Di riwayat (file 05), satu order rata-rata **±40.000 pack (±1,5–4 jam)**, ±
 
 **Yang ada di dataset:** stok awal (Opening Inventory) hanya **satu kali**, 1 Nov 06.00 (204.900 L setara susu segar).
 
-**Pertanyaan:** untuk minggu 2 dan seterusnya, apakah stok awal **di-upload lagi** dari data tangki, atau cukup **dihitung LactIQ** (sisa minggu sebelumnya)?
+**Sudah diputuskan (owner):** minggu 2 dst. **dihitung LactIQ dari neraca volume** (aliran susu dilacak: masuk − terpakai − loss per tangki, format sama dengan sheet Opening Inventory). Neraca produksi masuk tahap berikutnya (#54, #55); sampai itu, prototipe memakai **tersedia − kebutuhan minggu lalu** (minimal 0) dengan tanda "perkiraan".
 
 ## 6. Angka yang kami simpulkan sendiri dari data riwayat
 
@@ -106,3 +108,13 @@ Data sensor (suhu, flow, level tangki, dan lainnya) **tidak ada** di dataset. Ap
 2. Catatan CIP sterilizer: kapan, dan alasannya (terjadwal atau karena kerak)? Di riwayat CIP sterilizer ±4× per hari × 110 menit.
 3. Catatan kapan kerak benar-benar ditemukan.
 4. Apakah ada sensor **tekanan** (selisih tekanan masuk/keluar)?
+
+## 10. Bay dan degasser
+
+**Yang terlihat di data:** di master (`asset_connections.csv`) keempat bay masuk satu pipa kumpul (`RECEIVING-HDR`) yang bercabang ke DG-01 dan DG-02. Tetapi di riwayat 9.200 truk pasangannya selalu tetap: UB-01/02 → DG-01 (lalu ke tangki RMT), UB-03/04 → DG-02 (langsung ke thermizer). Selain itu, 114 truk (1,2%) menunggu bay tertentu ±16 menit padahal bay lain sudah kosong lebih dulu.
+
+1. Apakah pasangan bay–degasser itu **aturan pipa/valve**, atau hanya kebiasaan?
+2. Kenapa truk kadang **menunggu bay tertentu** walaupun ada bay lain yang kosong (misalnya tangki tujuan penuh, atau thermizer sedang berhenti)?
+3. **Kapan susu boleh langsung ke thermizer lewat UB-03/04 (DG-02), dan kapan harus disimpan dulu di tangki susu mentah?** Data tidak mencatat aliran ke tangki/thermizer; di riwayat DG-02 hanya dipakai saat UB-01/02 penuh (akibat ketersediaan bay, bukan keputusan proses). *Prototipe: bay dipesan nomor terkecil yang kosong; DG dan tujuan mengikuti bay.*
+
+*Lab tidak perlu ditanyakan:* tidak ada di master/riwayat, dan riwayat menunjukkan lab tidak pernah antre (sampai 10 sampel bersamaan, lama uji tetap ±39 mnt). Dimodelkan 1 lab tanpa batas antrean.
