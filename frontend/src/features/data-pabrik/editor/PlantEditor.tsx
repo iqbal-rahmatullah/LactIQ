@@ -120,7 +120,7 @@ function EditorCanvas() {
           Cek rute
         </Button>
         <Button size="sm" variant="ghost" icon={RotateCcw} onClick={reset} className="ml-auto">
-          Kembalikan contoh
+          Kembalikan yang tersimpan
         </Button>
       </div>
 

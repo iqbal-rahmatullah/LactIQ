@@ -1,323 +1,350 @@
-import { useMemo, useState } from 'react'
-import { useShallow } from 'zustand/react/shallow'
+import { useState } from 'react'
+import { useLoaderData, useNavigate, useRevalidator } from 'react-router'
 import {
   CalendarClock,
   CalendarRange,
   CircleCheck,
   Droplets,
   GanttChartSquare,
-  ListChecks,
+  Hourglass,
+  Info,
   Milk,
+  Package,
   PencilRuler,
-  Redo2,
-  RotateCcw,
+  RefreshCw,
+  ServerCrash,
   Sparkles,
-  Undo2,
+  Upload,
 } from 'lucide-react'
+import { useSettings } from '@/app/settings'
 import { Gantt } from '@/components/charts/Gantt'
-import { Banner, Button, Card, CardTitle, Kpi, Pill, Segmented } from '@/components/ui/primitives'
+import { LineChart } from '@/components/charts/LineChart'
+import { Banner, Button, ButtonLink, Card, CardTitle, Kpi, Pill, Progress, Segmented } from '@/components/ui/primitives'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { num } from '@/lib/format'
-import { BLOCK_GANTT, BLOCK_HOURS, BOARD_LANES, BOARD_ORDERS, WEEK_SPLIT, blockAxisLabel, blockClock } from '@/mocks/schedule'
-import { useSettings } from '@/stores/settings'
+import { api, errorText, type Schedule } from '@/lib/api'
+import { num, pct1 } from '@/lib/format'
+import { WEEKS, weekRange } from '@/lib/weeks'
+import { useClock } from '@/stores/clock'
 import { useToast } from '@/stores/toast'
-import { ChangeDialog } from './ChangeDialog'
-import { diffPlans, reflow, type BoardOrder } from './reflow'
-import { ScheduleBoard } from './ScheduleBoard'
+import { CampaignBoard } from './CampaignBoard'
+import type { JadwalData } from './loaders'
+import { clockAt, hourOf, liquidColor, liters, shortSku, toGantt } from './schedule'
 
-type Status = 'usulan' | 'disetujui' | 'draf'
+const SOLVER: Record<string, string> = { OPTIMAL: 'optimal', FEASIBLE: 'layak', GREEDY: 'awal (greedy)', MANUAL: 'disusun manual' }
 
-export function BlokPage() {
-  const [orders, setOrders] = useState<BoardOrder[]>(BOARD_ORDERS)
-  const [past, setPast] = useState<BoardOrder[][]>([])
-  const [future, setFuture] = useState<BoardOrder[][]>([])
-  const [base, setBase] = useState<BoardOrder[]>(BOARD_ORDERS) // versi terakhir yang diusulkan
-  const [active, setActive] = useState<BoardOrder[]>(BOARD_ORDERS) // jadwal yang berlaku
-  const [detail, setDetail] = useState(false)
-  const [version, setVersion] = useState(1)
-  const [status, setStatus] = useState<Status>('usulan')
-  const [view, setView] = useState<'atur' | 'hulu'>('atur')
-  const push = useToast((s) => s.push)
-  const rules = useSettings(
-    useShallow((s) => ({
-      cip_flavour_min: s.cip_flavour_min,
-      cip_ch_st_min: s.cip_ch_st_min,
-      changeover_variant_min: s.changeover_variant_min,
-      changeover_size_min: s.changeover_size_min,
-    })),
+function MilkCard({ s, now }: { s: Schedule; now?: number }) {
+  const top = Math.max(...s.kurva.map((p) => Math.max(p.siap_l, p.pakai_l)), 1)
+  const step = 10 ** Math.floor(Math.log10(top / 4))
+  const tick = Math.ceil(top / 4 / step) * step
+  const days = Array.from({ length: 8 }, (_, i) => i * 24)
+  return (
+    <Card>
+      <CardTitle icon={Milk} title="Susu siap vs dipakai" sub="Kumulatif sejak Minggu 06.00. Garis dipakai harus selalu di bawah garis siap." />
+      <LineChart
+        label="Susu siap di tangki simpan dan susu yang dipakai jadwal, kumulatif"
+        series={[
+          { label: 'Susu siap (sisa + truk)', color: 'var(--color-brand)', points: s.kurva.map((p) => [hourOf(s, p.jam), p.siap_l]) },
+          { label: 'Dipakai jadwal', color: 'var(--color-warn-dot)', points: s.kurva.map((p) => [hourOf(s, p.jam), p.pakai_l]) },
+        ]}
+        x={[0, 168]}
+        y={[0, tick * 4]}
+        xTicks={days}
+        yTicks={[0, tick, tick * 2, tick * 3, tick * 4]}
+        xLabel={(h) => clockAt(s, h, h % 24 === 0)}
+        yLabel={liters}
+        now={now}
+      />
+    </Card>
   )
-  const plan = useMemo(() => reflow(orders, BOARD_LANES, rules), [orders, rules])
-  // posisi pembanding = jadwal usulan terakhir setelah dirapatkan, supaya hanya order yang diseret yang ditandai dipindah
-  const basePlan = useMemo(() => reflow(base, BOARD_LANES, rules), [base, rules])
-  const activePlan = useMemo(() => reflow(active, BOARD_LANES, rules), [active, rules])
-  const differs = (from: BoardOrder[], to: BoardOrder[]) =>
-    new Set(
-      to
-        .filter((o) => {
-          const b = from.find((x) => x.id === o.id)!
-          return b.lane !== o.lane || b.start !== o.start
-        })
-        .map((o) => o.id),
-    )
-  const manualIds = differs(base, orders)
-  // detail: draf dibandingkan usulan terakhir; usulan dibandingkan jadwal yang berlaku
-  const [dBefore, dAfter, dManual] = status === 'draf' ? [basePlan, plan, manualIds] : [activePlan, basePlan, differs(active, base)]
-  const changes = diffPlans(dBefore, dAfter, dManual)
-  const moved = changes.filter((c) => c.manual).length
-  const shifted = changes.length - moved
-  const propose = () => {
-    setVersion((v) => v + 1)
-    setBase(orders)
-    setStatus('usulan')
-    setDetail(false)
-    push(`Draf dijadikan usulan V${version + 1}. Jadwal aktif tetap V${version} sampai disetujui.`)
-  }
-  const approve = () => {
-    setActive(base)
-    setStatus('disetujui')
-    setDetail(false)
-    push(`Jadwal Blok 1 V${version} disetujui dan dibagikan ke semua lini.`)
-  }
-  const total = plan.orders.length
+}
 
-  const commit = (next: BoardOrder[]) => {
-    setPast((p) => [...p.slice(-30), orders])
-    setFuture([])
-    setOrders(next)
-    setStatus('draf')
+function SkuCard({ s }: { s: Schedule }) {
+  const short = s.sku.filter((x) => x.terjadwal < x.target)
+  const missing = short.reduce((a, x) => a + x.target - x.terjadwal, 0)
+  return (
+    <Card>
+      <CardTitle
+        icon={Package}
+        title="Target vs terjadwal per SKU"
+        sub={short.length ? `${short.length} SKU belum tertutup penuh · sisa ${num(missing)} pack dibawa ke minggu berikutnya` : 'Semua SKU tertutup penuh'}
+      />
+      <ul className="flex flex-col gap-3">
+        {short.slice(0, 8).map((x) => (
+          <li key={x.sku_id} className="grid gap-1.5 sm:grid-cols-[minmax(0,15rem)_1fr_10rem] sm:items-center sm:gap-4">
+            <span className="min-w-0">
+              <span className="block text-sm font-extrabold">{x.sku_id}</span>
+              <span className="text-xs text-muted">{x.nama}</span>
+            </span>
+            <Progress value={x.terjadwal / x.target} />
+            <span className="text-xs sm:text-right">
+              <b>sisa {num(x.target - x.terjadwal)} pack</b>
+              <span className="block text-muted">
+                terjadwal {pct1(x.terjadwal / x.target)} dari {num(x.target)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted">
+        {s.sku.length - short.length} dari {s.sku.length} SKU sudah 100% terjadwal{short.length > 8 ? ` · ${short.length - 8} SKU lain kurang sedikit` : ''}.
+      </p>
+    </Card>
+  )
+}
+
+function WeekSchedule({ data }: { data: JadwalData }) {
+  const { minggu, bundle, targetsReady } = data
+  const revalidator = useRevalidator()
+  const push = useToast((s) => s.push)
+  const clock = useClock((s) => s.iso)
+  const blockDays = useSettings((s) => s.block_horizon_days)
+  const maxSeconds = useSettings((s) => s.solver_max_seconds)
+  const [pick, setPick] = useState<'usulan' | 'berlaku' | null>(null)
+  const [blok, setBlok] = useState<'1' | '2'>('1')
+  const [mode, setMode] = useState<'lihat' | 'atur'>('lihat')
+  const [busy, setBusy] = useState<'susun' | 'setujui' | null>(null)
+  const show = pick ?? (bundle?.usulan ? 'usulan' : 'berlaku')
+  const s = (show === 'usulan' ? bundle?.usulan : bundle?.berlaku) ?? bundle?.usulan ?? bundle?.berlaku ?? null
+
+  const solve = async () => {
+    setBusy('susun')
+    try {
+      const { data: out, error } = await api.POST('/api/schedules/solve', { params: { query: { minggu, sekarang: clock } } })
+      if (!out) return push(`Jadwal belum tersusun: ${errorText(error)}`, 'danger')
+      setPick('usulan')
+      await revalidator.revalidate()
+      push(`Usulan V${out.id}: ${pct1(out.metrik.cakupan_pack)} pack terjadwal dalam ${out.metrik.kampanye} kampanye.`)
+    } catch {
+      push(`Jadwal belum tersusun: ${errorText(null)}`, 'danger')
+    } finally {
+      setBusy(null)
+    }
   }
-  const undo = () => {
-    const prev = past.at(-1)
-    if (!prev) return
-    setFuture((f) => [orders, ...f])
-    setPast((p) => p.slice(0, -1))
-    setOrders(prev)
-    setStatus('draf')
+  const approve = async (id: number) => {
+    setBusy('setujui')
+    try {
+      const { data: out, error } = await api.POST('/api/schedules/{version_id}/approve', { params: { path: { version_id: id } } })
+      if (!out) return push(`Belum disetujui: ${errorText(error)}`, 'danger')
+      setPick('berlaku')
+      await revalidator.revalidate()
+      push(`Jadwal V${out.id} berlaku untuk minggu ${minggu}.`)
+    } catch {
+      push(`Belum disetujui: ${errorText(null)}`, 'danger')
+    } finally {
+      setBusy(null)
+    }
   }
-  const redo = () => {
-    const [next, ...rest] = future
-    if (!next) return
-    setPast((p) => [...p, orders])
-    setFuture(rest)
-    setOrders(next)
-    setStatus('draf')
-  }
+
+  if (!targetsReady)
+    return (
+      <Banner
+        tone="warn"
+        icon={Upload}
+        title={`Target minggu ${minggu} belum diunggah`}
+        actions={<ButtonLink to={`/rencana/plan?minggu=${minggu}`}>Buka Plan mingguan</ButtonLink>}
+      >
+        Jadwal kampanye disusun dari target SKU mingguan. Unggah dulu file plan minggu ini.
+      </Banner>
+    )
+  if (!s)
+    return (
+      <Card className="flex flex-col items-center gap-3 py-10 text-center">
+        <CalendarClock className="size-10 text-brand" aria-hidden />
+        <h2 className="text-lg font-extrabold">Belum ada jadwal minggu {minggu}</h2>
+        <p className="max-w-lg text-sm text-muted">
+          LactIQ menyusun kampanye per jalur (sterilizer → aseptic tank → filler) dari target SKU, jadwal truk, dan aturan mesin. Hasilnya usulan; jadwal baru
+          berlaku setelah disetujui.
+        </p>
+        <Button icon={Sparkles} disabled={busy !== null} onClick={solve}>
+          {busy === 'susun' ? `Menghitung… (maks. ±${maxSeconds} detik)` : 'Susun jadwal'}
+        </Button>
+      </Card>
+    )
+
+  const m = s.metrik
+  const split = blockDays * 24
+  const [from, to] = blok === '1' ? [0, split] : [split, 168]
+  const now = hourOf(s, clock)
+  const target = s.sku.reduce((a, x) => a + x.target, 0)
+  const scheduled = s.sku.reduce((a, x) => a + x.terjadwal, 0)
+  const both = bundle?.usulan && bundle?.berlaku
 
   return (
-    <div className="flex flex-col gap-5">
-      <PageHeader
-        title="Jadwal blok 3 hari"
-        sub="Blok 1 · Sen 9 – Rab 11 Nov 2026 · dari plan mingguan W46 dan jadwal truk November"
-        actions={
-          <Pill tone={status === 'disetujui' ? 'ok' : status === 'draf' ? 'violet' : 'warn'}>
-            {status === 'disetujui'
-              ? `V${version} disetujui`
-              : status === 'draf'
-                ? `Draf V${version + 1} · belum diusulkan`
-                : `V${version} menunggu persetujuan`}
-          </Pill>
-        }
-      />
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {both ? (
+          <Segmented
+            label="Versi jadwal"
+            value={show}
+            onChange={setPick}
+            options={[
+              { value: 'usulan', label: `Usulan V${bundle.usulan!.id}`, icon: Sparkles },
+              { value: 'berlaku', label: `Berlaku V${bundle.berlaku!.id}`, icon: CircleCheck },
+            ]}
+          />
+        ) : (
+          <Pill tone={s.status === 'berlaku' ? 'ok' : 'warn'}>{s.status === 'berlaku' ? `V${s.id} berlaku` : `V${s.id} menunggu persetujuan`}</Pill>
+        )}
+        <span className="text-xs text-muted">
+          Penjadwal {SOLVER[m.status_solver] ?? m.status_solver}
+          {m.detik ? ` · ${num(m.detik)} detik` : ''}
+          {m.cakupan_greedy !== null && m.cakupan_greedy !== undefined ? ` · awal ${pct1(m.cakupan_greedy)} → ${pct1(m.cakupan_pack)}` : ''}
+          {m.batas_atas !== null && m.batas_atas !== undefined ? ` · batas atas ${pct1(m.batas_atas)}` : ''}
+        </span>
+        <Button size="sm" variant="secondary" icon={RefreshCw} className="ml-auto" disabled={busy !== null} onClick={solve}>
+          {busy === 'susun' ? `Menghitung… (±${maxSeconds} dtk)` : 'Susun ulang'}
+        </Button>
+      </div>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Kpi icon={ListChecks} label="Order Blok 1" value="12" sub="Semua punya jam selesai" />
         <Kpi
-          icon={CircleCheck}
-          label="Tepat waktu"
-          value={`${plan.onTime} / ${total}`}
-          sub={plan.onTime === total ? 'Tidak ada yang lewat batas' : `${total - plan.onTime} order lewat batas`}
-          tone={plan.onTime === total ? 'ok' : 'danger'}
+          icon={Package}
+          label="Pack terjadwal"
+          value={pct1(m.cakupan_pack)}
+          sub={`${num(scheduled)} dari ${num(target)} pack`}
+          tone={m.cakupan_pack >= 0.995 ? 'ok' : 'warn'}
         />
-        <Kpi icon={Milk} label="Susu Blok 1" value="Cukup" sub="Butuh 186.000 L · truk + stok 192.000 L" tone="ok" />
-        <Kpi icon={Droplets} label="CIP & ganti produk" value={`${plan.changeovers} kali`} sub="Di filler, dihitung otomatis" tone="idle" />
+        <Kpi icon={Droplets} label="Kampanye" value={`${m.kampanye}`} sub={`= ${m.kampanye} kali CIP sterilizer & aseptic tank`} tone="idle" />
+        <Kpi
+          icon={Milk}
+          label="Susu"
+          value={m.susu_sisa_min_l === null || m.susu_sisa_min_l === undefined ? '—' : m.susu_sisa_min_l >= 0 ? 'Cukup' : 'Kurang'}
+          sub={`${m.susu_sisa_min_l !== null && m.susu_sisa_min_l !== undefined ? `Stok terendah ${liters(m.susu_sisa_min_l)}` : 'Tanpa cek susu'}${m.susu_buang_l > 0 ? ` · terbuang ${liters(m.susu_buang_l)}` : ''}`}
+          tone={m.susu_sisa_min_l !== null && m.susu_sisa_min_l !== undefined && m.susu_sisa_min_l < 0 ? 'danger' : 'ok'}
+        />
+        <Kpi icon={Hourglass} label="Ganti produk" value={`${num(m.ganti_jam)} jam`} sub={`Filler jalan ${num(m.filler_jalan_jam)} jam minggu ini`} />
       </div>
 
       <Card>
         <CardTitle
-          icon={CalendarRange}
-          title="Target mingguan → dua blok 3 hari"
-          right={
-            <div className="flex gap-1.5">
-              <Pill tone="brand" solid>
-                Blok 1 · Sen–Rab
-              </Pill>
-              <Pill tone="brand">Blok 2 · Kam–Sab</Pill>
-            </div>
-          }
-        />
-        <ul className="flex flex-col gap-3">
-          {WEEK_SPLIT.map((w) => (
-            <li key={w.sku} className="grid gap-1.5 sm:grid-cols-[210px_90px_1fr] sm:items-center sm:gap-4">
-              <span className="text-sm font-extrabold">{w.sku}</span>
-              <span className="text-xs font-bold text-muted">{num(w.total)}</span>
-              <div className="flex h-8 gap-1">
-                <div className="flex items-center justify-center rounded-lg text-[11px] font-extrabold text-white" style={{ flex: w.b1, background: w.color }}>
-                  Blok 1 · {num(w.b1)}
-                </div>
-                {w.b2 > 0 && (
-                  <div
-                    className="flex items-center justify-center rounded-lg text-[11px] font-extrabold text-ink"
-                    style={{ flex: w.b2, background: `${w.color}55` }}
-                  >
-                    Blok 2 · {num(w.b2)}
-                  </div>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      <Card>
-        <CardTitle
-          icon={CalendarClock}
-          title={view === 'atur' ? 'Atur jadwal filler' : 'Jadwal per aset · hulu ke hilir'}
+          icon={mode === 'lihat' ? GanttChartSquare : PencilRuler}
+          title={mode === 'lihat' ? 'Kampanye per jalur' : 'Atur kampanye (seret)'}
           sub={
-            view === 'atur'
-              ? 'Seret blok order untuk mencoba urutan atau lini lain. Hasilnya jadi draf; jadwal aktif tidak berubah sampai usulan disetujui.'
-              : `Satu warna = satu order, dari truk sampai filler. Menampilkan V${version} yang diusulkan, belum termasuk draf.`
+            mode === 'lihat'
+              ? 'Satu blok = satu kampanye satu cairan, maksimal sesuai batas aseptic tank, lalu CIP. Di filler: langkah awal, isi SKU, dan ganti produk.'
+              : 'Geser kampanye ke jam lain di jalurnya. Setiap perubahan langsung diperiksa aturan; hasilnya draf sampai diusulkan.'
           }
           right={
-            <Segmented
-              label="Tampilan jadwal"
-              value={view}
-              onChange={setView}
-              options={[
-                { value: 'atur', label: 'Atur (seret)', icon: PencilRuler },
-                { value: 'hulu', label: 'Hulu ke hilir', icon: GanttChartSquare },
-              ]}
-            />
+            <div className="flex flex-wrap gap-2">
+              <Segmented
+                label="Blok"
+                value={blok}
+                onChange={setBlok}
+                options={[
+                  { value: '1', label: `Blok 1 · ${blockDays} hari` },
+                  { value: '2', label: `Blok 2 · ${7 - blockDays} hari` },
+                ]}
+              />
+              <Segmented
+                label="Tampilan"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: 'lihat', label: 'Lihat', icon: CalendarRange },
+                  { value: 'atur', label: 'Atur (seret)', icon: PencilRuler },
+                ]}
+              />
+            </div>
           }
         />
-        {view === 'atur' ? (
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="secondary" icon={Undo2} disabled={!past.length} onClick={undo}>
-                Urungkan
-              </Button>
-              <Button size="sm" variant="secondary" icon={Redo2} disabled={!future.length} onClick={redo}>
-                Ulangi
-              </Button>
-              <Button size="sm" variant="ghost" icon={RotateCcw} disabled={status !== 'draf' || !moved} onClick={() => commit(base)}>
-                Kembalikan semua
-              </Button>
-              <span className="ml-auto flex flex-wrap gap-1.5">
-                <Pill tone={plan.onTime === total ? 'ok' : 'danger'}>
-                  {plan.onTime}/{total} tepat waktu
-                </Pill>
-                <Pill tone="idle">{plan.changeovers} CIP & ganti</Pill>
-                {plan.clashes.length > 0 && <Pill tone="warn">{plan.clashes.length} bentrok AT</Pill>}
-                {moved > 0 && <Pill tone="violet">{moved} dipindah</Pill>}
-              </span>
-            </div>
-            <ScheduleBoard
-              lanes={BOARD_LANES}
-              plan={plan}
-              original={basePlan.orders}
-              onMove={(id, lane, start, pinned = true) => commit(orders.map((o) => (o.id === id ? { ...o, lane, start, pinned } : o)))}
+        <p className="mb-3 text-xs font-bold text-muted">
+          {clockAt(s, from, true)} – {clockAt(s, to, true)}
+        </p>
+        {mode === 'lihat' ? (
+          <>
+            <Gantt
+              groups={toGantt(s, shortSku)}
+              start={from}
+              end={to}
+              step={6}
+              axisLabel={(h) => clockAt(s, h)}
+              now={now >= from && now <= to ? now : undefined}
+              minWidth={(to - from) * 18}
+              rowHeight={26}
             />
-          </div>
+            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] font-semibold text-muted">
+              {Object.entries(s.nama_cairan).map(([id, name]) => (
+                <li key={id} className="flex items-center gap-1.5">
+                  <span className="size-3 rounded" style={{ background: liquidColor(id) }} />
+                  {name}
+                </li>
+              ))}
+              <li className="flex items-center gap-1.5">
+                <span className="size-3 rounded bg-idle" />
+                CIP
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span className="size-3 rounded bg-[repeating-linear-gradient(135deg,#CBD5E1_0_3px,#E2E8F0_3px_6px)]" />
+                Langkah awal / ganti produk
+              </li>
+            </ul>
+          </>
         ) : (
-          <Gantt
-            groups={BLOCK_GANTT}
-            start={BLOCK_HOURS.start}
-            end={BLOCK_HOURS.end}
-            step={BLOCK_HOURS.step}
-            axisLabel={blockAxisLabel}
-            minWidth={1100}
-            rowHeight={28}
-          />
+          <CampaignBoard key={s.id} s={s} from={from} to={to} onSaved={() => setPick('usulan')} />
         )}
       </Card>
 
-      <Card>
-        <CardTitle icon={ListChecks} title="Jam selesai per order" sub={`${total} order di Blok 1${status === 'draf' ? ' · termasuk draf ubahan' : ''}`} />
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] border-separate border-spacing-y-1.5 text-left text-[13px]">
-            <thead className="text-xs text-muted">
-              <tr>
-                {['Order', 'SKU', 'Jumlah', 'Filler', 'Mulai', 'Selesai', 'Batas', 'Status'].map((h) => (
-                  <th key={h} className="px-3 py-1 font-bold">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...plan.orders]
-                .sort((a, b) => a.id.localeCompare(b.id))
-                .map((o) => (
-                  <tr key={o.id} className="bg-bg [&>td]:px-3 [&>td]:py-2.5 [&>td:first-child]:rounded-l-xl [&>td:last-child]:rounded-r-xl">
-                    <td className="font-extrabold">
-                      <span className="mr-2 inline-block size-2.5 rounded-full" style={{ background: o.color }} />
-                      {o.id}
-                    </td>
-                    <td>{o.sku}</td>
-                    <td className="font-bold">{num(o.qty)}</td>
-                    <td>{BOARD_LANES.find((l) => l.id === o.lane)?.label}</td>
-                    <td>{blockClock(o.start)}</td>
-                    <td className="font-bold">{blockClock(o.end)}</td>
-                    <td>{blockClock(o.due)}</td>
-                    <td>{o.late > 0 ? <Pill tone="danger">Telat</Pill> : <Pill tone="ok">Tepat waktu</Pill>}</td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      {status !== 'disetujui' && (
-        <div className="sticky bottom-24 z-30 lg:bottom-6 max-sm:[&_p]:text-[13px] max-sm:[&_p+div]:hidden [&>div]:shadow-pop max-sm:[&>div]:flex-row max-sm:[&>div]:items-center max-sm:[&>div]:p-3">
-          {status === 'usulan' && (
-            <Banner
-              icon={Sparkles}
-              title={`Usulan Jadwal Blok 1 · V${version} · ${total} order, ${plan.onTime === total ? 'semua tepat waktu' : `${plan.onTime} tepat waktu`}`}
-              actions={
-                <>
-                  {changes.length > 0 && (
-                    <Button variant="secondary" icon={ListChecks} onClick={() => setDetail(true)}>
-                      Lihat detail
-                    </Button>
-                  )}
-                  <Button icon={CircleCheck} onClick={approve}>
-                    Setujui jadwal
-                  </Button>
-                </>
-              }
-            >
-              Berlaku setelah disetujui. Sisa yang belum selesai di akhir blok otomatis dibawa ke Blok 2.
-            </Banner>
-          )}
-          {status === 'draf' && (
-            <Banner
-              tone="violet"
-              icon={PencilRuler}
-              title={`Draf ubahan manual · ${moved} dipindah${shifted ? `, ${shifted} ikut bergeser` : ''} · ${plan.onTime}/${total} tepat waktu${plan.clashes.length ? ` · ${plan.clashes.length} bentrok AT` : ''}`}
-              actions={
-                <Button icon={Sparkles} onClick={() => setDetail(true)}>
-                  Lihat detail & usulkan
-                </Button>
-              }
-            >
-              {plan.clashes.length
-                ? `Selesaikan dulu: ${plan.clashes.map(([a, b]) => `${a} dan ${b}`).join(', ')} jalan bersamaan di aseptic tank yang sama dengan produk berbeda.`
-                : 'Jadwal aktif belum berubah. Lihat detail pergeseran, lalu jadikan usulan.'}
-            </Banner>
-          )}
+      <div className="grid gap-5 xl:grid-cols-2">
+        <MilkCard s={s} now={now} />
+        <SkuCard s={s} />
+      </div>
+
+      {s.catatan.length > 0 && (
+        <Card>
+          <CardTitle icon={Info} title="Catatan penjadwal" />
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px]">
+            {s.catatan.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {s.status === 'usulan' && (
+        <div className="sticky bottom-24 z-30 lg:bottom-6 [&>div]:shadow-pop">
+          <Banner
+            tone={s.basi ? 'danger' : 'brand'}
+            icon={Sparkles}
+            title={`Usulan V${s.id} · ${pct1(m.cakupan_pack)} pack terjadwal · ${m.kampanye} kampanye`}
+            actions={
+              <Button icon={CircleCheck} disabled={busy !== null || s.basi} onClick={() => approve(s.id)}>
+                {busy === 'setujui' ? 'Menyimpan…' : 'Setujui jadwal'}
+              </Button>
+            }
+          >
+            {s.basi
+              ? 'Jadwal berlaku sudah berganti sejak usulan ini dibuat. Susun ulang dulu.'
+              : 'Berlaku setelah disetujui. Jadwal yang sedang berjalan tidak berubah sebelum itu.'}
+          </Banner>
         </div>
       )}
-      <ChangeDialog
-        open={detail}
-        onClose={() => setDetail(false)}
-        title={status === 'draf' ? `Detail draf · ${changes.length} order berubah` : `Usulan Jadwal Blok 1 V${version} · ${changes.length} order berubah`}
-        before={dBefore}
-        after={dAfter}
-        changes={changes}
-        action={
-          status === 'draf'
-            ? { label: plan.clashes.length ? 'Selesaikan bentrok dulu' : 'Jadikan usulan', onClick: propose, disabled: plan.clashes.length > 0 }
-            : { label: 'Setujui jadwal', onClick: approve }
+    </>
+  )
+}
+
+export function BlokPage() {
+  const data = useLoaderData() as JadwalData
+  const navigate = useNavigate()
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Jadwal blok"
+        sub={`Minggu ${data.minggu} · ${weekRange(data.minggu)} 2026 · kampanye per jalur dari plan mingguan, jadwal truk, dan master mesin`}
+        actions={
+          <Segmented
+            label="Minggu"
+            value={String(data.minggu)}
+            onChange={(w) => navigate(`/rencana?minggu=${w}`)}
+            options={WEEKS.map((w) => ({ value: w, label: `Minggu ${w}` }))}
+          />
         }
       />
+      {data.error && (
+        <Banner tone="danger" icon={ServerCrash} title="Jadwal belum termuat dari server">
+          {data.error}
+        </Banner>
+      )}
+      <WeekSchedule key={data.minggu} data={data} />
     </div>
   )
 }

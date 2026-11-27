@@ -1,16 +1,17 @@
-import { Crosshair, Thermometer, X } from 'lucide-react'
+import { Crosshair, X } from 'lucide-react'
 import { Card, Dot, Field, MachineImg, Pill, Progress } from '@/components/ui/primitives'
 import { STATUS_LABEL, STATUS_TONE } from '@/components/ui/tone'
 import { machineFile } from '@/lib/machines'
-import { liter, pct } from '@/lib/format'
-import { ORDERS, ORDER_BY_ID } from '@/mocks/orders'
-import { SENSOR_ACTIVE, SENSOR_MACHINE, useProduction } from '@/stores/production'
+import { liquidColor } from '@/features/rencana/schedule'
+import { jamWib, liter, pct } from '@/lib/format'
+import { useProduction } from '@/stores/production'
 import { DownControl } from './DownControl'
 
 function Summary() {
   const machines = useProduction((s) => s.machines)
   const setOrderFilter = useProduction((s) => s.setOrderFilter)
   const orderFilter = useProduction((s) => s.orderFilter)
+  const running = useProduction((s) => s.running)
   const all = Object.values(machines)
   const fl = all.filter((m) => m.kind === 'filler')
   const st = all.filter((m) => m.kind === 'sterilizer')
@@ -29,25 +30,26 @@ function Summary() {
           </div>
         ))}
       </div>
-      <div className="text-[11px] font-extrabold tracking-wide text-muted uppercase">Order berjalan · klik untuk lacak</div>
+      <div className="text-[11px] font-extrabold tracking-wide text-muted uppercase">Kampanye berjalan · klik untuk lacak</div>
+      {!running.length && <p className="text-xs text-muted">Tidak ada kampanye yang jalan di jam ini.</p>}
       <ul className="flex flex-col gap-2">
-        {ORDERS.filter((o) => o.status !== 'terjadwal').map((o) => {
-          const on = orderFilter === o.id
+        {running.map((o) => {
+          const on = orderFilter === o.kode
           return (
-            <li key={o.id}>
+            <li key={o.kode}>
               <button
                 type="button"
-                onClick={() => setOrderFilter(on ? null : o.id)}
+                onClick={() => setOrderFilter(on ? null : o.kode)}
                 className={`flex w-full cursor-pointer flex-col gap-1.5 rounded-2xl p-3 text-left ring-1 transition ${on ? 'bg-brand-soft ring-brand' : 'bg-bg ring-transparent hover:ring-line'}`}
               >
                 <span className="flex items-center gap-2 text-[13px] font-extrabold">
-                  {o.id}
-                  <span className="truncate font-semibold text-muted">{o.sku}</span>
+                  {o.kode}
+                  <span className="font-semibold text-muted">{o.nama}</span>
                   <Crosshair className={`ml-auto size-4 ${on ? 'text-brand' : 'text-muted'}`} aria-hidden />
                 </span>
-                <Progress value={o.progress} color={o.color} className="h-1.5" />
+                <Progress value={o.progress} color={liquidColor(o.cairan)} className="h-1.5" />
                 <span className="text-[11px] text-muted">
-                  {pct(o.progress)} · {o.fillers.join(' + ')} · selesai {o.end}
+                  {pct(o.progress)} · {o.machines.slice(1).join(' → ')} · selesai {jamWib(o.selesai)}
                 </span>
               </button>
             </li>
@@ -64,9 +66,8 @@ export function DetailPanel() {
   const machine = useProduction((s) => (selectedId ? s.machines[selectedId] : undefined))
   const pipe = useProduction((s) => (selectedId ? s.pipes[selectedId] : undefined))
   const down = useProduction((s) => (selectedId ? (s.downtimes[selectedId] ?? s.pipeDown[selectedId]) : undefined))
+  const running = useProduction((s) => s.running)
   const select = useProduction((s) => s.select)
-  const openSensor = useProduction((s) => s.openSensor)
-  const sensorAlert = useProduction((s) => selectedId === SENSOR_MACHINE && SENSOR_ACTIVE.includes(s.kerak))
 
   const close = () => {
     select(null)
@@ -82,7 +83,7 @@ export function DetailPanel() {
 
   const isPipe = !!pipe
   const status = isPipe ? (down ? 'berhenti' : pipe.flowing ? 'jalan' : 'diam') : machine!.status
-  const order = machine?.orderId ? ORDER_BY_ID[machine.orderId] : undefined
+  const order = running.find((r) => r.kode === machine?.orderId)
 
   return (
     <Card className="flex flex-col gap-4">
@@ -115,36 +116,23 @@ export function DetailPanel() {
       </div>
 
       <>
-        {sensorAlert && (
-          <button
-            type="button"
-            onClick={() => openSensor(true)}
-            className="flex cursor-pointer items-start gap-2.5 rounded-2xl bg-warn-soft p-3.5 text-left ring-1 ring-warn-dot/50 transition hover:ring-warn-dot"
-          >
-            <Thermometer className="mt-0.5 size-5 shrink-0 text-warn" aria-hidden />
-            <span className="text-[13px] text-warn">
-              <b className="block">Peringatan sensor · suhu keluar turun 1,1 °C dalam 90 menit</b>
-              Polanya mirip kerak. Klik untuk lihat grafik dan minta cek lapangan.
-            </span>
-          </button>
-        )}
         {!isPipe && (
           <div className="grid grid-cols-2 gap-2">
             {machine!.level !== undefined && <Field label="Isi" value={pct(machine!.level)} />}
             {machine!.volumeL !== undefined && <Field label="Volume" value={liter(machine!.volumeL)} />}
             {machine!.content && <Field label="Isi tangki" value={machine!.content} />}
-            {machine!.reading && <Field label="Sensor / hitungan" value={machine!.reading} />}
+            {machine!.reading && <Field label="Keterangan" value={machine!.reading} />}
           </div>
         )}
         {order && (
           <div className="rounded-2xl bg-bg p-3.5">
-            <div className="text-[11px] font-bold tracking-wide text-muted uppercase">Sedang mengerjakan</div>
+            <div className="text-[11px] font-bold tracking-wide text-muted uppercase">Kampanye berjalan</div>
             <div className="mt-1 font-extrabold">
-              {order.id} · {order.sku}
+              {order.kode} · {order.nama}
             </div>
-            <Progress value={order.progress} color={order.color} className="mt-2" />
+            <Progress value={order.progress} color={liquidColor(order.cairan)} className="mt-2" />
             <div className="mt-1.5 text-xs text-muted">
-              {pct(order.progress)} · perkiraan selesai {order.end} · batas {order.due}
+              {pct(order.progress)} · mulai {jamWib(order.mulai)} · selesai {jamWib(order.selesai)}, lalu CIP
             </div>
           </div>
         )}

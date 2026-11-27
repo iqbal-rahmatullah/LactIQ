@@ -26,7 +26,7 @@ const share = (p: number) => `${(p * 100).toLocaleString('id-ID', { maximumFract
 function ReductionTable({ rows }: { rows: Reduction[] }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[440px] text-left text-[13px]">
+      <table className="w-full min-w-110 text-left text-[13px]">
         <thead className="text-xs text-muted">
           <tr>
             {['SKU', 'Target', 'Jadi', 'Dikurangi'].map((h) => (
@@ -248,7 +248,7 @@ function Options({ minggu, cek, reduction, usulan, nextReady, onSaved }: Omit<Ke
           </p>
         )}
       </Card>
-      <div className="sticky bottom-[84px] z-20 flex flex-wrap items-center gap-3 rounded-3xl bg-white p-3.5 shadow-card ring-1 ring-line lg:bottom-4">
+      <div className="sticky bottom-21 z-20 flex flex-wrap items-center gap-3 rounded-3xl bg-white p-3.5 shadow-card ring-1 ring-line lg:bottom-4">
         <span className="min-w-48 flex-1 text-[13px]">
           {picked ? (
             <>

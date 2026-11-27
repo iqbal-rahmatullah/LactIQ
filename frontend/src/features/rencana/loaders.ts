@@ -1,5 +1,5 @@
 import type { LoaderFunctionArgs } from 'react-router'
-import { api, errorText, type ExtraTruck, type MilkCheck, type Reduction, type Target } from '@/lib/api'
+import { api, errorText, type ExtraTruck, type MilkCheck, type Reduction, type ScheduleBundle, type Target } from '@/lib/api'
 import { WEEKS, weekOf } from '@/lib/weeks'
 import { useClock } from '@/stores/clock'
 
@@ -60,5 +60,27 @@ export async function kecukupanLoader({ request }: LoaderFunctionArgs): Promise<
     return { minggu, cek: c.data, reduction: r.data ?? [], usulan: u.data ?? [], nextReady: Boolean(n.data?.length) }
   } catch {
     return { ...empty, error: errorText(null) }
+  }
+}
+
+export interface JadwalData {
+  minggu: number
+  bundle: ScheduleBundle | null
+  /** Target minggu itu sudah diunggah (syarat menyusun jadwal). */
+  targetsReady: boolean
+  error?: string
+}
+
+/** Jadwal berlaku + usulan terbaru minggu itu (`?minggu=`, bawaan = minggu jam demo). */
+export async function jadwalLoader({ request }: LoaderFunctionArgs): Promise<JadwalData> {
+  const minggu = pickWeek(request)
+  try {
+    const [b, t] = await Promise.all([
+      api.GET('/api/schedules', { params: { query: { minggu } } }),
+      api.GET('/api/weekly-targets/{week}', { params: { path: { week: minggu } } }),
+    ])
+    return { minggu, bundle: b.data ?? null, targetsReady: Boolean(t.data?.length), error: b.data ? undefined : errorText(b.error) }
+  } catch {
+    return { minggu, bundle: null, targetsReady: false, error: errorText(null) }
   }
 }

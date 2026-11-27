@@ -95,9 +95,13 @@ def predict_frame(
     # Truk tanpa catatan tombol yang seharusnya sudah tiba > 4 jam lalu dianggap berjalan sesuai
     # rencana; kalau ikut dijepit ke "sekarang", semua truk lama menumpuk jadi antrean palsu.
     stale = np.zeros(len(trips), dtype=bool)
+    queue_arrival = arrival
     if t_now is not None:
         stale = ~arrived & ~departed & (estimate < t_now - STALE_MIN)
         arrival = np.where(arrived | stale, arrival, np.maximum(arrival, t_now))
+        # Di antrean, truk yang belum tiba paling cepat tiba menit berikutnya: tidak menyalip
+        # truk yang baru menekan Tiba.
+        queue_arrival = np.where(arrived | stale, arrival, np.maximum(arrival, t_now + 1))
 
     no_show = trips.get("no_show", pd.Series(False, index=trips.index)).fillna(False).to_numpy(bool)
     bay_id = trips.get("bay_id", pd.Series(None, index=trips.index))
@@ -118,7 +122,7 @@ def predict_frame(
             for i in active
         ]
 
-    trucks = make_trucks(arrival)
+    trucks = make_trucks(queue_arrival)
     # Jam rencana (jam tiba rencana, tanpa "sekarang"): untuk truk lama tanpa catatan dan
     # fitur hibrida.
     need_plan = (t_now is not None and stale.any()) or bool(predictor.hybrid)

@@ -55,7 +55,7 @@ export const PLANT_NODES: Node[] = [
   mach('SEP-01', 530, 50),
   mach('SEP-02', 530, 196),
   { id: 'SFP', type: 'storage', position: { x: 612, y: 44 }, data: {} },
-  mach('PREMIX', 1064, 46),
+  mach('PREMIX-01', 1064, 46),
   mach('MIX-01', 1132, 50),
   mach('MIX-02', 1196, 50),
   mach('CRT-01', 1080, 196),
@@ -79,7 +79,7 @@ export const PLANT_NODES: Node[] = [
 
 export function handles(from: string, to: string): { sourceHandle: string; targetHandle: string } {
   const horizontal =
-    from.startsWith('UB') || from.startsWith('DG') || from.startsWith('TH') || from === 'PREMIX' || to === 'SFP' || (from === 'SFP' && to === 'PREMIX')
+    from.startsWith('UB') || from.startsWith('DG') || from.startsWith('TH') || from === 'PREMIX-01' || to === 'SFP' || (from === 'SFP' && to === 'PREMIX-01')
   // DG-01 mengisi 3 tangki mentah dari atas, supaya pipa tidak melintas di belakang tangki.
   if (to.startsWith('RMT')) return { sourceHandle: 'r', targetHandle: 't' }
   if (horizontal) return { sourceHandle: 'r', targetHandle: 'l' }

@@ -1,297 +1,375 @@
-import { useEffect, useRef, useState } from 'react'
-import { Box, Container, Download, GitBranch, Lock, Milk, Scale, Search, ShieldAlert, Timer } from 'lucide-react'
-import { Banner, Button, Card, CardTitle, Kpi, Pill, ReasonChips } from '@/components/ui/primitives'
-import { Dialog } from '@/components/ui/Dialog'
+import { Fragment, useState } from 'react'
+import { useLoaderData, useNavigate } from 'react-router'
+import { ArrowRight, Boxes, CalendarClock, Check, Info, Layers, Lock, Package, ServerCrash, ShieldAlert, Timer, TrendingDown, type LucideIcon } from 'lucide-react'
+import { Banner, ButtonLink, Card, CardTitle, Kpi, MachineImg, Pill, Progress, Segmented } from '@/components/ui/primitives'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { liquidColor } from '@/features/rencana/schedule'
+import type { Campaign, CampaignTrace, Schedule, TruckTrace } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { num } from '@/lib/format'
-import { TRACE, TRACE_FORWARD, TRACE_ORDERS } from '@/mocks/reports'
-import { useToast } from '@/stores/toast'
-import { Composition } from './Composition'
-import { TraceFlow } from './TraceFlow'
+import { jamWib, num, pct } from '@/lib/format'
+import { clockLabel, useClock } from '@/stores/clock'
+import type { TelusurData } from './loaders'
 
-interface Suspect {
-  key: string
-  reason: string
-}
+const dayTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const when = (iso: string) => dayTime.format(new Date(iso)).replace(',', '')
+const span = (a: string, b: string) => `${when(a)}–${jamWib(b)}`
+const FARM_COLOR: Record<string, string> = { 'FARM-01': 'var(--color-ok-dot)', 'FARM-02': 'var(--color-brand)', 'FARM-03': 'var(--color-warn-dot)' }
+const farmColor = (f: string | null) => (f ? (FARM_COLOR[f] ?? 'var(--color-violet)') : 'var(--color-idle)')
 
-const REASONS = ['Antibiotik positif', 'TPC tinggi', 'Pemalsuan / air', 'Lainnya']
-const orderById = Object.fromEntries(TRACE_ORDERS.map((o) => [o.id, o]))
-
-function MarkDialog({ sourceKey, onClose, onMark }: { sourceKey: string | null; onClose: () => void; onMark: (s: Suspect) => void }) {
-  const [reason, setReason] = useState(REASONS[0])
-  const [other, setOther] = useState('')
-  const finalReason = reason === 'Lainnya' ? other.trim() : reason
-  const f = sourceKey ? TRACE_FORWARD[sourceKey] : null
+function CampaignHead({ c, nama, now, schedule }: { c: Campaign; nama: string; now: number; schedule: Schedule }) {
+  const p = schedule.jalur.find((x) => x.path_id === c.path_id)
+  const done = Date.parse(c.selesai) <= now
   return (
-    <Dialog
-      open={!!f}
-      onClose={onClose}
-      tone="danger"
-      icon={ShieldAlert}
-      title={f ? `Tandai susu ${f.truck} (${f.farm}) bermasalah` : ''}
-      sub={f ? `Tiba ${f.arrived} · ${num(f.liters)} L. Jalurnya dimatikan, lalu sistem menelusuri produk dan tangki yang mengandung susu ini.` : ''}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Batal
-          </Button>
-          <Button
-            variant="danger"
-            icon={Search}
-            disabled={!finalReason}
-            onClick={() => {
-              if (sourceKey) onMark({ key: sourceKey, reason: finalReason })
-              onClose()
-            }}
-          >
-            Matikan jalur & telusuri
-          </Button>
-        </>
-      }
-    >
-      <div className="mb-2 text-[11px] font-extrabold tracking-wide text-muted uppercase">Alasan</div>
-      <ReasonChips label="Alasan bermasalah" options={REASONS} value={reason} onChange={setReason} other={other} onOtherChange={setOther} />
-    </Dialog>
+    <Card className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="grid size-12 shrink-0 place-items-center rounded-2xl text-white" style={{ background: liquidColor(c.cairan) }}>
+          <Package className="size-6" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-extrabold">
+            {c.kode} · {nama}
+          </h2>
+          <p className="text-xs text-muted">
+            {p ? `${p.sterilizer} → ${p.aseptic_tank} → ${p.fillers.join(' · ')}` : c.path_id} · {span(c.mulai, c.selesai)} · {num(c.packs)} pack · butuh{' '}
+            {num(c.susu_l)} L susu segar
+          </p>
+        </div>
+        <Pill tone={done ? 'ok' : 'brand'}>{done ? 'Selesai' : 'Berjalan'}</Pill>
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {c.runs.map((r) => (
+          <li key={`${r.filler}-${r.sku_id}`} className="flex flex-wrap items-center gap-2 rounded-xl bg-bg px-3 py-2 text-xs">
+            <b>{r.filler}</b>
+            <span className="font-bold">{r.sku_id}</span>
+            <span className="ml-auto text-muted">
+              {num(r.packs)} pack · {r.menit} mnt
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }
 
-/** Cara sekarang menarik satu tanggal produksi utuh (R2 0:47:51); silsilah susu cukup order yang mengandungnya. */
-function RecallScope({ affected }: { affected: string[] }) {
-  const all = TRACE_ORDERS.reduce((a, o) => a + o.packs, 0)
-  const hit = affected.reduce((a, id) => a + (orderById[id]?.packs ?? 0), 0)
-  const rows = [
-    { label: 'Cara sekarang · semua produksi 7 Nov', orders: TRACE_ORDERS.length, packs: all, tone: 'bg-slate-400' },
-    { label: 'Berdasarkan silsilah susu', orders: affected.length, packs: hit, tone: 'bg-danger' },
+function Sources({ trace }: { trace: CampaignTrace }) {
+  const navigate = useNavigate()
+  const farms = new Map<string, number>()
+  for (const s of trace.sumber) farms.set(s.farm_id ?? 'Stok awal', (farms.get(s.farm_id ?? 'Stok awal') ?? 0) + s.liter)
+  const total = [...farms.values()].reduce((a, b) => a + b, 0) || 1
+  const trucks = trace.sumber.filter((s) => s.delivery_id).length
+  return (
+    <Card className="flex flex-col gap-4">
+      <CardTitle
+        icon={Layers}
+        title="Asal susu (perkiraan)"
+        sub={`${num(total)} L susu segar dari ${trucks} truk${farms.has('Stok awal') ? ' dan sisa stok awal minggu' : ''}. Porsi = bagian susu truk yang dipakai saat kampanye ini jalan.`}
+      />
+      <div className="flex h-9 overflow-hidden rounded-xl" role="img" aria-label="Porsi liter per farm">
+        {[...farms].map(([farm, liters]) => (
+          <span
+            key={farm}
+            className="flex items-center justify-center px-2 text-[11px] font-extrabold whitespace-nowrap text-white"
+            style={{ flex: liters, background: farmColor(farm === 'Stok awal' ? null : farm) }}
+            title={`${farm} · ${num(liters)} L · ${pct(liters / total)}`}
+          >
+            {liters / total > 0.12 ? `${farm} · ${pct(liters / total)}` : ''}
+          </span>
+        ))}
+      </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold text-muted">
+        {[...farms].map(([farm, liters]) => (
+          <li key={farm} className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full" style={{ background: farmColor(farm === 'Stok awal' ? null : farm) }} />
+            {farm} · {num(liters)} L · {pct(liters / total)}
+          </li>
+        ))}
+      </ul>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] border-separate border-spacing-y-1.5 text-left text-[13px]">
+          <thead className="text-xs text-muted">
+            <tr>
+              {['Truk', 'Farm', 'Susu siap', 'Volume truk', 'Perkiraan masuk', 'Porsi kampanye', ''].map((h) => (
+                <th key={h} className="px-3 py-1 font-bold">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {trace.sumber.map((s) => (
+              <tr key={s.delivery_id ?? 'awal'} className="bg-bg [&>td]:px-3 [&>td]:py-2.5 [&>td:first-child]:rounded-l-xl [&>td:last-child]:rounded-r-xl">
+                <td className="font-extrabold">{s.delivery_id ?? 'Sisa stok awal minggu'}</td>
+                <td>
+                  <span className="flex items-center gap-1.5">
+                    <span className="size-2 rounded-full" style={{ background: farmColor(s.farm_id) }} />
+                    {s.farm_id ?? 'truk minggu lalu'}
+                  </span>
+                </td>
+                <td>{s.siap ? when(s.siap) : 'sebelum minggu ini'}</td>
+                <td className="text-muted">{num(s.volume_l)} L</td>
+                <td className="font-bold">{num(s.liter)} L</td>
+                <td>
+                  <span className="flex items-center gap-2">
+                    <Progress value={s.porsi} color={farmColor(s.farm_id)} className="h-1.5 w-24" />
+                    {(s.porsi * 100).toFixed(1).replace('.', ',')}%
+                  </span>
+                </td>
+                <td>
+                  {s.delivery_id && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/laporan/telusur?truk=${s.delivery_id}`)}
+                      className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold whitespace-nowrap text-brand hover:underline"
+                    >
+                      Telusur maju <ArrowRight className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-muted">Aturan perkiraan: susu yang paling lama siap dipakai dulu, dan tiap kampanye mengambil bagian sesuai laju tariknya saat itu.</p>
+    </Card>
+  )
+}
+
+function Chain({ trace, schedule }: { trace: CampaignTrace; schedule: Schedule }) {
+  const c = trace.kampanye
+  const p = schedule.jalur.find((x) => x.path_id === c.path_id)
+  const trucks = trace.sumber.filter((s) => s.siap)
+  const farms = [...new Set(trucks.map((s) => s.farm_id))].join(' · ')
+  const steps: [img: string, title: string, sub: string, uncertain?: boolean][] = [
+    ['truk.png', `${trucks.length} truk`, `${farms}${trucks.length ? ` · siap ${when(trucks[0].siap!)}–${jamWib(trucks.at(-1)!.siap!)}` : ''}`],
+    ['tangki-65.png', 'Tangki mentah → tangki simpan', 'tidak tercatat per truk · porsi diperkirakan', true],
+    ['sterilizer.png', p?.sterilizer ?? '', `sterilisasi ${span(c.mulai, c.selesai)}`],
+    ['aseptic-65.png', p?.aseptic_tank ?? '', 'aseptic tank'],
+    ['filler.png', p?.fillers.join(' · ') ?? '', 'pengisian'],
   ]
   return (
-    <div className="flex flex-col gap-3">
-      {rows.map((r) => (
-        <div key={r.label}>
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
-            <span className="font-bold">{r.label}</span>
-            <span className="font-extrabold">
-              {r.orders} order · {num(r.packs)} pack
-            </span>
-          </div>
-          <div className="h-3 overflow-hidden rounded-full bg-bg">
-            <span className={cn('block h-full rounded-full', r.tone)} style={{ width: `${(r.packs / all) * 100}%` }} />
+    <Card>
+      <CardTitle title="Jalur susu kampanye ini" sub="Mesin dari sterilizer sampai filler tercatat pasti di jadwal. Di tangki, susu banyak truk tercampur dan belum tercatat per truk." />
+      <div className="overflow-x-auto">
+        <div className="flex min-w-[760px] items-center gap-2 rounded-2xl bg-bg p-4">
+          {steps.map(([img, title, sub, uncertain], i) => (
+            <Fragment key={title}>
+              {i > 0 && <ArrowRight className="size-5 shrink-0 text-muted" aria-hidden />}
+              <div className={cn('flex flex-1 flex-col items-center gap-1 rounded-xl p-2 text-center', uncertain && 'bg-white ring-1 ring-brand/30')}>
+                <MachineImg file={img} alt="" className="h-14 w-20" />
+                <span className="text-xs font-extrabold">{title}</span>
+                <span className={cn('text-[11px] leading-snug', uncertain ? 'text-warn' : 'text-muted')}>{sub}</span>
+              </div>
+            </Fragment>
+          ))}
+          <ArrowRight className="size-5 shrink-0 text-muted" aria-hidden />
+          <div className="flex flex-1 flex-col items-center gap-1 text-center">
+            <MachineImg file="karton.png" alt="" className="h-14 w-14" />
+            <span className="text-xs font-extrabold">{num(c.packs)} pack</span>
+            <span className="text-[11px] text-muted">{trace.nama}</span>
           </div>
         </div>
-      ))}
-      <p className="rounded-2xl bg-ok-soft p-3 text-[13px] font-semibold text-ok">
-        {num(all - hit)} pack ({TRACE_ORDERS.length - affected.length} order) tidak perlu ikut ditahan karena tidak mengandung susu ini.
-      </p>
+      </div>
+    </Card>
+  )
+}
+
+function Backward({ data, now }: { data: TelusurData; now: number }) {
+  const navigate = useNavigate()
+  const s = data.schedule!
+  const recent = s.kampanye.filter((c) => Date.parse(c.mulai) <= now && Date.parse(c.selesai) >= now - 24 * 3_600_000).reverse()
+  const picked = data.campaign?.kampanye.kode
+  return (
+    <div className="grid gap-5 xl:grid-cols-[300px_1fr]">
+      <Card className="flex h-fit flex-col gap-2">
+        <CardTitle title="Kampanye 24 jam terakhir" sub="Pilih kampanye untuk melihat asal susunya." />
+        {recent.map((c) => (
+          <button
+            key={c.kode}
+            type="button"
+            aria-pressed={c.kode === picked}
+            onClick={() => navigate(`/laporan/telusur?kampanye=${c.kode}`)}
+            className={cn(
+              'flex cursor-pointer items-stretch gap-2.5 rounded-xl p-2.5 text-left ring-1 transition',
+              c.kode === picked ? 'bg-brand-soft ring-brand' : 'bg-bg ring-transparent hover:ring-line',
+            )}
+          >
+            <span className="w-1 shrink-0 rounded-full" style={{ background: liquidColor(c.cairan) }} />
+            <span className="min-w-0 text-[13px]">
+              <b className="block">
+                {c.kode} · {s.nama_cairan[c.cairan] ?? c.cairan}
+              </b>
+              <span className="text-xs text-muted">
+                {span(c.mulai, c.selesai)} · {Date.parse(c.selesai) <= now ? 'selesai' : 'berjalan'}
+              </span>
+            </span>
+          </button>
+        ))}
+        {!recent.length && <p className="text-xs text-muted">Belum ada kampanye yang jalan dalam 24 jam terakhir.</p>}
+        <p className="text-[11px] text-muted">Kampanye terjadwal belum bisa ditelusuri karena susunya belum dipakai.</p>
+      </Card>
+      {data.campaign ? (
+        <div className="flex min-w-0 flex-col gap-5">
+          <CampaignHead c={data.campaign.kampanye} nama={data.campaign.nama} now={now} schedule={s} />
+          <Sources trace={data.campaign} />
+          <Chain trace={data.campaign} schedule={s} />
+        </div>
+      ) : (
+        <Card className="text-sm text-muted">Pilih kampanye di kiri.</Card>
+      )}
     </div>
   )
 }
 
-function downloadReport(s: Suspect, at: string) {
-  const f = TRACE_FORWARD[s.key]
-  const lines = [
-    'LAPORAN PENELUSURAN SUSU BERMASALAH',
-    `Waktu penelusuran : ${at}`,
-    `Bahan dicurigai   : Susu truk ${f.truck} · ${f.farm} · ${num(f.liters)} L (tiba ${f.arrived})`,
-    `Alasan            : ${s.reason}`,
-    '',
-    'Produk terdampak (tahan di gudang):',
-    ...f.orders.map((o) => `- ${o.id} · ${orderById[o.id]?.sku} · ${num(orderById[o.id]?.packs ?? 0)} pack · porsi ${f.truck} ${o.pct}%`),
-    '',
-    'Stok tangki (kunci):',
-    ...(f.tanks.length ? f.tanks.map((t) => `- ${t.id} · ${num(t.liters)} L`) : ['- Tidak ada']),
-    '',
-    `Cakupan per tanggal produksi : ${TRACE_ORDERS.length} order`,
-    `Cakupan per silsilah susu    : ${f.orders.length} order`,
+function FollowUp({ label }: { label: string }) {
+  const [on, setOn] = useState(false)
+  return (
+    <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
+      <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} className="size-4 accent-brand" />
+      {label}
+    </label>
+  )
+}
+
+function Forward({ t, clock }: { t: TruckTrace; clock: string }) {
+  const [held, setHeld] = useState<Set<string>>(new Set())
+  const fewer = t.pack_satu_hari ? 1 - t.pack_ditahan / t.pack_satu_hari : 0
+  const codes = t.dipakai.map((u) => u.kampanye.kode).join(', ')
+  const rows: [string, string][] = [
+    ['Tanggal', clockLabel(clock)],
+    ['Bahan dicurigai', `Susu ${t.delivery_id} · ${t.farm_id} · ${num(t.volume_l)} L`],
+    ['Susu siap', when(t.siap)],
+    ['Perkiraan dipakai', t.dipakai_mulai && t.dipakai_selesai ? span(t.dipakai_mulai, t.dipakai_selesai) : 'belum dipakai'],
+    ['Kampanye', codes || '—'],
+    ['Produk ditahan', `${num(t.pack_ditahan)} pack`],
+    ['Masih di tangki', `${num(t.sisa_l)} L`],
+    ['Dasar', 'Jam susu siap + paling lama dipakai dulu'],
   ]
-  const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `penelusuran-${f.truck}.txt`
-  a.click()
-  URL.revokeObjectURL(url)
+  const kpis: [LucideIcon, string, string, string][] = [
+    [Timer, 'Perkiraan dipakai', t.dipakai_mulai && t.dipakai_selesai ? span(t.dipakai_mulai, t.dipakai_selesai) : '—', 'Susu paling lama dipakai dulu'],
+    [Boxes, 'Kampanye mungkin terdampak', `${t.dipakai.length} kampanye`, codes || 'Belum dipakai'],
+    [Package, 'Pack ditahan', `${num(t.pack_ditahan)} pack`, 'Kampanye ditahan utuh karena susu di dalamnya sudah tercampur'],
+    [TrendingDown, 'Dibanding cara sekarang', fewer > 0 ? `${pct(fewer)} lebih sedikit` : '—', `Cara sekarang: tarik satu hari produksi penuh, ±${num(t.pack_satu_hari)} pack`],
+  ]
+  return (
+    <div className="flex flex-col gap-5">
+      <Banner tone="warn" icon={ShieldAlert} title={`Susu truk ${t.delivery_id} (${t.farm_id} · ${num(t.volume_l)} L · siap ${when(t.siap)}) ditandai bermasalah`}>
+        LactIQ memperkirakan kampanye yang mungkin memakai susunya.
+      </Banner>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+        {kpis.map(([icon, label, value, sub]) => (
+          <Kpi key={label} icon={icon} label={label} value={value} sub={sub} tone={label === 'Pack ditahan' ? 'warn' : label.startsWith('Dibanding') ? 'ok' : 'brand'} />
+        ))}
+      </div>
+      <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
+        <Card className="flex flex-col gap-3">
+          <CardTitle icon={Lock} title="Yang harus ditahan" sub="Kampanye yang sedang jalan saat susu truk ini diperkirakan dipakai. Liter = susu truk ini di kampanye itu." />
+          {t.dipakai.map((u) => {
+            const on = held.has(u.kampanye.kode)
+            return (
+              <div key={u.kampanye.kode} className="flex flex-wrap items-center gap-3 rounded-2xl bg-danger-soft/60 p-3.5">
+                <span className="w-1 self-stretch rounded-full" style={{ background: liquidColor(u.kampanye.cairan) }} />
+                <div className="min-w-0 flex-1 text-[13px]">
+                  <b className="block">
+                    {u.kampanye.kode} · {u.nama} · {num(u.kampanye.packs)} pack
+                  </b>
+                  <span className="text-xs text-muted">
+                    {u.kampanye.runs.map((r) => `${r.filler} ${r.sku_id} ${num(r.packs)}`).join(' · ')} · {span(u.kampanye.mulai, u.kampanye.selesai)}
+                  </span>
+                </div>
+                <span className="text-right text-sm">
+                  <b>{num(u.liter)} L</b>
+                  <span className="block text-[11px] text-muted">susu truk ini</span>
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setHeld((h) => new Set(on ? [...h].filter((x) => x !== u.kampanye.kode) : [...h, u.kampanye.kode]))}
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ring-1',
+                    on ? 'bg-danger text-white ring-danger' : 'bg-white text-danger ring-danger/40',
+                  )}
+                >
+                  {on ? <Check className="size-3.5" aria-hidden /> : <Lock className="size-3.5" aria-hidden />}
+                  {on ? 'Ditahan' : 'Tahan di gudang'}
+                </button>
+              </div>
+            )
+          })}
+          {!t.dipakai.length && <p className="text-sm text-muted">Susu truk ini belum dipakai kampanye mana pun.</p>}
+          <div className="flex items-start gap-2.5 rounded-2xl bg-bg p-3.5 text-[13px]">
+            <Boxes className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
+            <span>
+              <b>Masih di tangki: {num(t.sisa_l)} L.</b>{' '}
+              <span className="text-muted">{t.sisa_l > 0 ? 'Kunci tangki simpan yang masih berisi susu ini sebelum dipakai.' : 'Tidak ada tangki yang perlu dikunci.'}</span>
+            </span>
+          </div>
+        </Card>
+        <Card className="flex h-fit flex-col gap-3">
+          <CardTitle title="Laporan penarikan (perkiraan)" sub="Ringkasan untuk QA dan audit." />
+          <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 rounded-2xl p-3.5 text-[13px] ring-1 ring-line">
+            {rows.map(([k, v]) => (
+              <Fragment key={k}>
+                <dt className="text-muted">{k}</dt>
+                <dd className="font-bold">{v}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          <div className="text-[13px] font-extrabold">Tindak lanjut</div>
+          <FollowUp label={`Tahan ${t.dipakai.length} kampanye di gudang`} />
+          <FollowUp label={`Uji ulang sampel susu ${t.delivery_id}`} />
+          <FollowUp label="Simpan laporan penarikan" />
+        </Card>
+      </div>
+    </div>
+  )
 }
 
 export function TelusurPage() {
-  const [sel, setSel] = useState('ORD-07')
-  const [dialogKey, setDialogKey] = useState<string | null>(null)
-  const [suspect, setSuspect] = useState<Suspect | null>(null)
-  const impactRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (suspect) impactRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [suspect])
-  const [held, setHeld] = useState<Record<string, boolean>>({})
-  const push = useToast((s) => s.push)
-  const fwd = suspect ? TRACE_FORWARD[suspect.key] : null
-  const affected = fwd?.orders.map((o) => o.id) ?? []
-  const main = fwd?.orders.find((o) => o.id === 'ORD-07')
-  const holdItems = fwd
-    ? [
-        ...fwd.orders.map((o) => ({
-          id: o.id,
-          icon: Box,
-          title: `${o.id} · ${orderById[o.id]?.sku} · ${num(orderById[o.id]?.packs ?? 0)} pack`,
-          sub: `Produksi ${orderById[o.id]?.time} · porsi ${fwd.truck} ${o.pct}%`,
-          act: 'Tahan di gudang',
-        })),
-        ...fwd.tanks.map((t) => ({ id: t.id, icon: Container, title: `${t.id} · susu ${num(t.liters)} L`, sub: `Sisa ${fwd.truck}`, act: 'Kunci tangki' })),
-      ]
-    : []
-
+  const data = useLoaderData() as TelusurData
+  const navigate = useNavigate()
+  const clock = useClock((s) => s.iso)
+  const now = Date.parse(clock)
+  const mode = data.truck ? 'maju' : 'mundur'
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Telusur asal susu"
-        sub="Telusur mundur dari produk ke farm. Pilih farm di aliran mesin untuk menandai susunya bermasalah dan mematikan jalurnya."
+        sub={`Perkiraan dari jam · ${clockLabel(clock)} · jadwal yang berlaku`}
+        actions={
+          data.schedule && (
+            <Segmented
+              label="Arah telusur"
+              value={mode}
+              onChange={(m) => navigate(m === 'mundur' ? '/laporan/telusur' : `/laporan/telusur?truk=${data.campaign?.sumber.find((x) => x.delivery_id)?.delivery_id ?? ''}`)}
+              options={[
+                { value: 'mundur', label: 'Telusur mundur' },
+                { value: 'maju', label: 'Telusur maju (tarik produk)' },
+              ]}
+            />
+          )
+        }
       />
-
-      <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
-        <Card>
-          <CardTitle icon={Search} title="Order selesai" sub="7 Nov 2026" />
-          <ul className="flex flex-col gap-2">
-            {TRACE_ORDERS.map((o) => {
-              const hit = affected.includes(o.id)
-              return (
-                <li key={o.id}>
-                  <button
-                    type="button"
-                    onClick={() => setSel(o.id)}
-                    className={cn(
-                      'w-full cursor-pointer rounded-2xl p-3 text-left ring-1 transition',
-                      sel === o.id ? 'bg-brand-soft ring-brand' : 'bg-bg ring-transparent hover:ring-line',
-                    )}
-                  >
-                    <div className="flex items-center gap-2 text-sm font-extrabold">
-                      {o.id} · {o.sku}
-                      {hit && (
-                        <Pill tone="danger" className="ml-auto">
-                          Terdampak
-                        </Pill>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted">
-                      {o.time} · {num(o.packs)} pack
-                    </div>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </Card>
-        <Card className="min-w-0">
-          <CardTitle
-            icon={Milk}
-            title={`${TRACE.orderId} · ${TRACE.sku}`}
-            sub={`${num(TRACE.qtyPack)} pack · cairan ${num(TRACE.liquidL)} L · ${TRACE.produced}`}
-            right={sel !== 'ORD-07' ? <Pill tone="idle">Contoh: data ORD-07</Pill> : undefined}
-          />
-          <h3 className="mb-3 text-[11px] font-extrabold tracking-wide text-muted uppercase">Komposisi asal susu · 3 farm + perisa</h3>
-          <Composition suspectKey={suspect?.key} />
-        </Card>
-      </div>
-
-      <Card>
-        <CardTitle
-          icon={GitBranch}
-          title={`Aliran mesin ${TRACE.orderId} · dari truk sampai pack`}
-          sub="Setiap perpindahan susu tercatat: sumber, tujuan, tangki, waktu, volume. Pilih farm untuk menyorot jalurnya."
-        />
-        <TraceFlow
-          key={suspect?.key ?? 'semua'}
-          suspect={suspect}
-          onMark={setDialogKey}
-          onUnmark={() => {
-            setSuspect(null)
-            setHeld({})
-          }}
-        />
-      </Card>
-      {suspect && fwd && (
-        <div ref={impactRef} className="flex scroll-mt-24 flex-col gap-5">
-          <Banner
-            tone="danger"
-            icon={ShieldAlert}
-            title={`Susu ${fwd.truck} (${fwd.farm}) ditandai bermasalah · ${suspect.reason}`}
-            actions={
-              <Button
-                icon={Download}
-                onClick={() => {
-                  downloadReport(suspect, 'Rab, 11 Nov 2026 · 10.30')
-                  push('Laporan penelusuran diunduh.')
-                }}
-              >
-                Unduh laporan
-              </Button>
-            }
-          >
-            Sistem menelusuri ke mana saja susunya pergi, dari catatan transfer antar tangki.
-          </Banner>
-
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-            <Kpi icon={Timer} label="Waktu telusur" value="< 1 menit" sub="Dari catatan transfer otomatis" />
-            <Kpi icon={Box} label="Produk terdampak" value={`${fwd.orders.length} order`} sub={fwd.orders.map((o) => o.id).join(', ')} tone="danger" />
-            <Kpi
-              icon={ShieldAlert}
-              label={`Porsi ${fwd.truck} di ORD-07`}
-              value={main ? `${main.pct}%` : '0%'}
-              sub="Order yang sedang ditelusuri"
-              tone="warn"
-            />
-            <Kpi
-              icon={Container}
-              label="Masih di tangki"
-              value={fwd.tanks.length ? `${num(fwd.tanks.reduce((a, t) => a + t.liters, 0))} L` : '0 L'}
-              sub={fwd.tanks.map((t) => t.id).join(', ') || 'Tidak ada'}
-              tone="idle"
-            />
-          </div>
-
-          <div className="grid gap-5 xl:grid-cols-[1.2fr_1fr]">
-            <Card>
-              <CardTitle icon={Lock} title="Yang harus ditahan" sub={`Produk jadi dan stok yang mengandung susu ${fwd.truck}. Centang setelah dilakukan.`} />
-              <ul className="flex flex-col gap-2.5">
-                {holdItems.map((it) => (
-                  <li key={it.id}>
-                    <label className={cn('flex cursor-pointer items-center gap-3 rounded-2xl p-3.5 transition', held[it.id] ? 'bg-ok-soft' : 'bg-danger-soft')}>
-                      <input
-                        type="checkbox"
-                        checked={!!held[it.id]}
-                        onChange={(e) => setHeld({ ...held, [it.id]: e.target.checked })}
-                        className="size-5 shrink-0 accent-[#1464FA]"
-                      />
-                      <it.icon className={cn('size-5 shrink-0', held[it.id] ? 'text-ok' : 'text-danger')} aria-hidden />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-extrabold">{it.title}</span>
-                        <span className="block text-xs text-muted">{it.sub}</span>
-                      </span>
-                      <Pill tone={held[it.id] ? 'ok' : 'danger'} icon={Lock}>
-                        {held[it.id] ? 'Sudah' : it.act}
-                      </Pill>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-            <Card>
-              <CardTitle
-                icon={Scale}
-                title="Cakupan penarikan"
-                sub="Sekarang satu tanggal produksi ditarik semua. Dengan silsilah susu, cukup yang benar-benar terdampak."
-              />
-              <RecallScope affected={affected} />
-            </Card>
-          </div>
-        </div>
+      <Banner icon={Info} title="Jejak ini perkiraan">
+        LactIQ belum mencatat truk masuk ke tangki mana (tombol Selesai pompa belum ada), jadi asal susu dihitung dari jam susu siap dan aturan susu paling
+        lama dipakai dulu.
+      </Banner>
+      {data.error && (
+        <Banner tone="danger" icon={ServerCrash} title="Telusur belum termuat">
+          {data.error}
+        </Banner>
       )}
-
-      <MarkDialog
-        sourceKey={dialogKey}
-        onClose={() => setDialogKey(null)}
-        onMark={(s) => {
-          setSuspect(s)
-          setHeld({})
-          push(`Jalur susu ${TRACE_FORWARD[s.key].truck} dimatikan. ${TRACE_FORWARD[s.key].orders.length} order terdampak.`, 'info')
-        }}
-      />
+      {!data.schedule ? (
+        !data.error && (
+          <Banner tone="warn" icon={CalendarClock} title={`Belum ada jadwal berlaku minggu ${data.minggu}`} actions={<ButtonLink to="/rencana">Buka Jadwal blok</ButtonLink>}>
+            Telusur memakai kampanye dari jadwal yang sudah disetujui.
+          </Banner>
+        )
+      ) : data.truck ? (
+        <Forward t={data.truck} clock={clock} />
+      ) : (
+        <Backward data={data} now={now} />
+      )}
     </div>
   )
 }

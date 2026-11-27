@@ -8,7 +8,7 @@ import { api, errorText, type Trip, type TruckEventKind } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { jamWib, num } from '@/lib/format'
 import { useClock } from '@/stores/clock'
-import { useSettings } from '@/stores/settings'
+import { useSettings } from '@/app/settings'
 import { useToast } from '@/stores/toast'
 import { BAYS, EVENT_OF, routeOf, truckSteps, type StageKey } from './truckSteps'
 
@@ -222,17 +222,29 @@ export function TruckDialog({
           {(kind === 'timbang_masuk' || kind === 'timbang_keluar') && (
             <label className="rounded-2xl bg-bg p-3.5">
               <span className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-muted uppercase">
-                <Scale className="size-4" aria-hidden /> {kind === 'timbang_masuk' ? 'Berat truk + susu (kg)' : 'Berat truk kosong (kg)'}
+                <Scale className="size-4" aria-hidden /> {kind === 'timbang_masuk' ? 'Isi berat truk + susu' : 'Isi berat truk kosong'}
+                <span className="text-danger">*</span>
               </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={weight}
-                onChange={(e) => setWeight(e.target.value)}
-                className="mt-1 w-full bg-transparent text-xl font-extrabold outline-none"
-                aria-label={kind === 'timbang_masuk' ? 'Berat timbang masuk' : 'Berat timbang keluar'}
-              />
-              <span className="text-xs text-muted">
+              <span
+                className={cn(
+                  'mt-2 flex h-14 items-center gap-2 rounded-xl bg-white px-4 ring-2 transition focus-within:ring-brand',
+                  badTare ? 'ring-danger' : 'ring-line',
+                )}
+              >
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  autoFocus
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  placeholder={kind === 'timbang_masuk' ? 'mis. 40000' : 'mis. 12500'}
+                  className="w-full min-w-0 bg-transparent text-xl font-extrabold outline-none placeholder:font-semibold placeholder:text-muted/60"
+                  aria-label={kind === 'timbang_masuk' ? 'Berat timbang masuk (kg)' : 'Berat timbang keluar (kg)'}
+                />
+                <span className="shrink-0 text-sm font-bold text-muted">kg</span>
+              </span>
+              <span className="mt-2 block text-xs text-muted">
                 {kind === 'timbang_masuk'
                   ? 'Volume resmi dihitung saat timbang keluar (timbang masuk − timbang keluar, 1 kg = 1 L).'
                   : `Timbang masuk tadi ${gross !== null ? `${num(gross)} kg` : '—'}.`}

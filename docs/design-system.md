@@ -30,7 +30,7 @@ Font: Plus Jakarta Sans (variable, dipasang lokal lewat @fontsource; tidak meman
 - Pipa = casing abu + inti berwarna sesuai jenis aliran; garis putih bergerak saat mengalir; tanda X merah saat berhenti.
 - Mesin berhenti: bingkai merah + label "Berhenti". Mesin terpilih: bingkai biru.
 - Header pipa: wajik kecil dengan ikon percabangan. Grup aset: kotak bergaris putus-putus berisi anggotanya.
-- Indikator di mesin, bukan halaman terpisah: termometer berkedip = peringatan sensor; tombol Datang merah = truk lewat ETA.
+- Indikator di mesin, bukan halaman terpisah: tombol Datang merah = truk lewat ETA.
 - Pipa tidak boleh menumpuk/menembus mesin (router di `features/plant/routing.ts`).
 
 ## Komponen dasar
@@ -39,7 +39,7 @@ Font: Plus Jakarta Sans (variable, dipasang lokal lewat @fontsource; tidak meman
 
 ## Pola interaksi
 
-- **Usulan dan sensor = dialog**, terbuka otomatis setelah kejadian disimpan (`ProposalDialog`, `SensorDialog` di `AppShell`). Tombol aksi selalu di footer dialog.
+- **Usulan = dialog**, terbuka otomatis setelah kejadian disimpan (`ProposalDialog` di `AppShell`). Tombol aksi selalu di footer dialog.
 - **Bar aksi menempel di bawah** untuk keputusan halaman (contoh: draf/usulan jadwal blok) supaya tidak perlu scroll.
 - **Teks tidak dipotong (…)**; pakai scroll horizontal, ikon + legenda, atau baris kedua.
 - Loading bar biru tipis di atas saat pindah halaman dan setiap aksi.

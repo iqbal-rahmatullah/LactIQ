@@ -1,13 +1,12 @@
 import { memo } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { cn } from '@/lib/cn'
-import { Thermometer } from 'lucide-react'
 import { Dot, MachineImg, Progress } from '@/components/ui/primitives'
 import { machineFile, tankFile } from '@/lib/machines'
 import { STATUS_LABEL, STATUS_TONE } from '@/components/ui/tone'
-import { ORDER_BY_ID } from '@/mocks/orders'
+import { liquidColor, liters } from '@/features/rencana/schedule'
 import { useShallow } from 'zustand/react/shallow'
-import { SENSOR_ACTIVE, SENSOR_MACHINE, useProduction } from '@/stores/production'
+import { useProduction } from '@/stores/production'
 
 const SFP_IDS = Array.from({ length: 15 }, (_, i) => `SFP-${String(i + 1).padStart(2, '0')}`)
 import { IMG_SIZE, type LineData, type MachineData, type StageData } from './layout'
@@ -32,13 +31,11 @@ export const MachineNode = memo(function MachineNode({ data }: NodeProps<Node<Ma
   const m = useProduction((s) => s.machines[data.id])
   const selected = useProduction((s) => s.selectedId === data.id)
   const route = useRouteSet()
-  const sensorAlert = useProduction((s) => data.id === SENSOR_MACHINE && SENSOR_ACTIVE.includes(s.kerak))
-  const openSensor = useProduction((s) => s.openSensor)
   const dim = route !== null && !route.has(data.id)
   const [w, h] = IMG_SIZE[m.kind]
   const tone = STATUS_TONE[m.status]
   const big = m.kind === 'sterilizer' || m.kind === 'filler'
-  const occupied = m.kind === 'bay' && m.status === 'menunggu'
+  const occupied = m.kind === 'bay' && (m.status === 'jalan' || m.status === 'menunggu')
 
   return (
     <div
@@ -46,27 +43,11 @@ export const MachineNode = memo(function MachineNode({ data }: NodeProps<Node<Ma
         'group relative flex cursor-pointer flex-col items-center gap-1 rounded-xl p-1 transition duration-300',
         selected && 'bg-white ring-[3px] ring-brand',
         m.status === 'berhenti' && !selected && 'bg-danger-soft/70 ring-2 ring-danger',
-        sensorAlert && m.status !== 'berhenti' && !selected && 'bg-warn-soft/80 ring-2 ring-warn-dot',
         dim && 'opacity-25 saturate-0',
       )}
       title={`${m.id} · ${m.name} · ${STATUS_LABEL[m.status]}`}
     >
       <Handles />
-      {sensorAlert && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            openSensor(true)
-          }}
-          className="nodrag absolute -top-3 -right-3 z-10 grid size-7 cursor-pointer place-items-center rounded-full bg-warn-dot text-white shadow-pop ring-2 ring-white"
-          aria-label={`Peringatan sensor ${data.id}: suhu turun. Buka grafik.`}
-          title="Peringatan sensor · klik untuk lihat grafik"
-        >
-          <span className="absolute inset-0 animate-ping rounded-full bg-warn-dot/60" />
-          <Thermometer className="relative size-4" />
-        </button>
-      )}
       <div style={{ width: w, height: h }} className="transition group-hover:-translate-y-0.5">
         <MachineImg file={machineFile(m, occupied)} alt={m.name} className={cn('size-full', (m.status === 'diam' || m.status === 'cip') && 'opacity-75')} />
       </div>
@@ -81,7 +62,7 @@ export const MachineNode = memo(function MachineNode({ data }: NodeProps<Node<Ma
             m.status === 'berhenti' ? 'bg-danger text-white' : m.status === 'menunggu' ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok',
           )}
         >
-          {m.status === 'jalan' ? (m.reading ?? 'Jalan') : STATUS_LABEL[m.status]}
+          {m.status === 'jalan' ? (m.label ?? m.reading ?? 'Jalan') : STATUS_LABEL[m.status]}
         </span>
       )}
       <span className="sr-only">{STATUS_LABEL[m.status]}</span>
@@ -93,13 +74,14 @@ export const StorageNode = memo(function StorageNode() {
   const tanks = useProduction(useShallow((s) => SFP_IDS.map((id) => s.machines[id])))
   const selectedId = useProduction((s) => s.selectedId)
   const select = useProduction((s) => s.select)
+  const stock = useProduction((s) => s.stockL)
   const route = useRouteSet()
   return (
     <div className="w-[420px] rounded-2xl bg-white/70 p-3 ring-1 ring-[#CFE6EE]">
       <Handles />
       <div className="mb-2 flex items-center justify-between text-[10px] font-extrabold tracking-wide text-lab uppercase">
         <span>Tangki simpan · 15</span>
-        <span className="text-muted normal-case">{tanks.filter((t) => (t.level ?? 0) > 0).length} berisi</span>
+        <span className="text-muted normal-case">{stock === null ? 'isi per tangki belum dipantau' : `perkiraan stok ${liters(stock)}`}</span>
       </div>
       <div className="grid grid-cols-8 gap-x-1.5 gap-y-2">
         {tanks.map((t) => {
@@ -144,19 +126,18 @@ export const StageNode = memo(function StageNode({ data, width, height }: NodePr
 
 export const LineNode = memo(function LineNode({ data }: NodeProps<Node<LineData, 'line'>>) {
   const at = useProduction((s) => s.machines[data.at])
-  const order = at.orderId ? ORDER_BY_ID[at.orderId] : undefined
   const route = useRouteSet()
   const dim = route !== null && !route.has(data.at)
-  if (!order) return null
+  if (!at.orderId) return null
   return (
     <div className={cn('w-[240px] rounded-xl bg-white/80 p-2.5 ring-1 ring-line transition', dim && 'opacity-25')}>
       <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
-        <span className="truncate">
-          {order.id} · {order.sku}
+        <span className="leading-tight">
+          {at.orderId} · {at.content}
         </span>
-        <span className="text-muted">{Math.round(order.progress * 100)}%</span>
+        <span className="text-muted">{Math.round((at.progress ?? 0) * 100)}%</span>
       </div>
-      <Progress value={order.progress} color={order.color} className="mt-1.5 h-1.5" />
+      <Progress value={at.progress ?? 0} color={liquidColor(at.liquid ?? '')} className="mt-1.5 h-1.5" />
     </div>
   )
 })

@@ -3,9 +3,14 @@ import { createBrowserRouter, Navigate } from 'react-router'
 import { AppShell } from './AppShell'
 import { NotFound } from './NotFound'
 import { RouteError } from './RouteError'
+import { Loading } from './Loading'
+import { rootLoader } from './settings'
 import { jadwalTrukLoader, penerimaanLoader } from '@/features/penerimaan/loaders'
-import { kecukupanLoader, planLoader } from '@/features/rencana/loaders'
-import { trukLoader } from '@/features/pengaturan/loaders'
+import { jadwalLoader, kecukupanLoader, planLoader } from '@/features/rencana/loaders'
+import { aturanLoader, mesinPipaLoader, trukLoader } from '@/features/pengaturan/loaders'
+import { produksiLoader, tangkiLoader } from '@/features/produksi/loaders'
+import { neracaLoader, telusurLoader } from '@/features/laporan/loaders'
+import { berandaLoader } from '@/features/beranda/loaders'
 
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
 
@@ -25,24 +30,26 @@ const Truk = page(() => import('@/features/pengaturan/TrukPage'), 'TrukPage')
 
 export const router = createBrowserRouter([
   {
+    id: 'root',
+    loader: rootLoader,
+    hydrateFallbackElement: <Loading />,
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { path: '/', element: <Beranda /> },
-      { path: '/rencana', element: <Blok /> },
+      { path: '/', element: <Beranda />, loader: berandaLoader },
+      { path: '/rencana', element: <Blok />, loader: jadwalLoader },
       { path: '/rencana/plan', element: <PlanMingguan />, loader: planLoader },
       { path: '/rencana/kecukupan-susu', element: <KecukupanSusu />, loader: kecukupanLoader },
       { path: '/penerimaan', element: <Penerimaan />, loader: penerimaanLoader },
       { path: '/penerimaan/jadwal-truk', element: <JadwalTruk />, loader: jadwalTrukLoader },
-      { path: '/produksi', element: <Produksi /> },
+      { path: '/produksi', element: <Produksi />, loader: produksiLoader },
       { path: '/produksi/usulan', element: <Navigate to="/produksi" replace /> },
-      { path: '/produksi/sensor', element: <Navigate to="/produksi" replace /> },
-      { path: '/produksi/tangki', element: <Tangki /> },
-      { path: '/laporan', element: <Neraca /> },
-      { path: '/laporan/telusur', element: <Telusur /> },
+      { path: '/produksi/tangki', element: <Tangki />, loader: tangkiLoader },
+      { path: '/laporan', element: <Neraca />, loader: neracaLoader },
+      { path: '/laporan/telusur', element: <Telusur />, loader: telusurLoader },
       { path: '/laporan/penarikan', element: <Navigate to="/laporan/telusur" replace /> },
-      { path: '/pengaturan', element: <DataPabrik /> },
-      { path: '/pengaturan/aturan', element: <Aturan /> },
+      { path: '/pengaturan', element: <DataPabrik />, loader: mesinPipaLoader },
+      { path: '/pengaturan/aturan', element: <Aturan />, loader: aturanLoader },
       { path: '/pengaturan/truk', element: <Truk />, loader: trukLoader },
       { path: '/data-pabrik', element: <Navigate to="/pengaturan" replace /> },
       { path: '*', element: <NotFound /> },

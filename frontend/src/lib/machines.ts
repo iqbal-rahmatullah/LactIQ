@@ -20,7 +20,8 @@ export function machineFile(m: Machine, occupiedBay?: boolean) {
     case 'filler':
       return 'filler.png'
     case 'aseptic':
-      return tankFile('aseptic', m.level)
+      // isi AT tidak terukur: gambar terisi hanya penanda jalur sedang jalan
+      return tankFile('aseptic', m.level ?? (m.status === 'jalan' ? 0.65 : 0))
     default:
       return tankFile('tangki', m.level)
   }

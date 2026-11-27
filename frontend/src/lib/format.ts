@@ -8,6 +8,9 @@ export const pack = (n: number) => `${num(n)} pack`
 
 export const pct = (p: number) => `${Math.round(p * 100)}%`
 
+/** Satu desimal untuk angka yang dekat 100% (98,5% jangan jadi 99%). */
+export const pct1 = (p: number) => `${(Math.floor(p * 1000) / 10).toFixed(1).replace('.', ',')}%`
+
 /** 10.5 → "10.30" (jam desimal ke format jam pabrik) */
 export function jam(h: number) {
   const hh = Math.floor(h) % 24

@@ -40,11 +40,12 @@ function Block({ b, start, span, onClick }: { b: GanttBlock; start: number; span
         b.variant === 'ghost' && 'border-2 border-dashed border-slate-400 bg-transparent! text-muted',
         b.variant === 'down' && 'bg-[repeating-linear-gradient(135deg,#E5484D_0_8px,#F07A7E_8px_16px)]',
         b.variant === 'cip' && 'text-[10px] text-white/90',
+        b.variant === 'prep' && 'bg-[repeating-linear-gradient(135deg,#CBD5E1_0_6px,#E2E8F0_6px_12px)] text-[10px] text-slate-700',
         isTruck && 'overflow-visible',
         cutLeft && 'rounded-l-none border-l-2 border-dashed border-white/80',
         cutRight && 'rounded-r-none border-r-2 border-dashed border-white/80',
       )}
-      style={{ left: `${left}%`, width: `${width}%`, background: b.variant === 'down' || b.variant === 'ghost' ? undefined : b.color }}
+      style={{ left: `${left}%`, width: `${width}%`, background: b.variant === 'down' || b.variant === 'ghost' || b.variant === 'prep' ? undefined : b.color }}
     >
       {isTruck ? (
         <span className="absolute left-[calc(100%+4px)] text-[10px] whitespace-nowrap text-slate-600">{b.label}</span>

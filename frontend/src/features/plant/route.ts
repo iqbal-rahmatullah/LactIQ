@@ -1,15 +1,12 @@
 import { useMemo } from 'react'
-import { ORDER_BY_ID } from '@/mocks/orders'
 import { useProduction } from '@/stores/production'
 
-/** Kumpulan id mesin di rute order yang sedang dilacak, atau null kalau "Semua order". */
+/** Kumpulan id mesin di jalur kampanye yang sedang dilacak, atau null kalau "Semua kampanye". */
 export function useRouteSet() {
   const orderFilter = useProduction((s) => s.orderFilter)
+  const running = useProduction((s) => s.running)
   return useMemo(() => {
     if (!orderFilter) return null
-    const route = ORDER_BY_ID[orderFilter]?.route ?? []
-    const set = new Set(route)
-    if (route.some((r) => r.startsWith('SFP-'))) set.add('SFP')
-    return set
-  }, [orderFilter])
+    return new Set(running.find((r) => r.kode === orderFilter)?.machines ?? [])
+  }, [orderFilter, running])
 }

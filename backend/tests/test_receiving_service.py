@@ -166,3 +166,20 @@ def test_setelah_masuk_bay_susu_siap_dari_jam_asli_bukan_hibrida(tmp_path: Path)
     trips["degassing_start_time"] = [pd.Timestamp("2026-11-01 08:10"), pd.NaT]
     mulai = predict_frame(trips, p, now=pd.Timestamp("2026-11-01 08:11"))
     assert mulai["degassing_end_time"].iloc[0] == pd.Timestamp("2026-11-01 08:43")
+
+
+def test_truk_belum_tiba_tidak_menyalip_truk_yang_sudah_tiba(tmp_path: Path) -> None:
+    # A lewat perkiraan tiba (07.06) tapi belum tiba; B tiba 07.30 = sekarang.
+    eta = pd.to_datetime(["2026-11-01 06:04", "2026-11-01 06:30"])
+    trips = pd.DataFrame(
+        {
+            "delivery_id": ["A", "B"],
+            "farm_id": ["FARM-01", "FARM-01"],
+            "planned_departure_time": eta - pd.Timedelta(minutes=90),
+            "eta_delivery_note": eta,
+            "planned_volume_l": [27405, 27405],
+            "actual_arrival_time": [pd.NaT, pd.Timestamp("2026-11-01 07:30")],
+        }
+    )
+    out = predict_frame(trips, Predictor(tmp_path), now=pd.Timestamp("2026-11-01 07:30"))
+    assert out["weigh_in_time"].iloc[1] == pd.Timestamp("2026-11-01 07:34")

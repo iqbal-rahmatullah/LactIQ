@@ -7,5 +7,5 @@ Baca dulu: `../docs/rules/frontend.md` (wajib), `../docs/design-system.md`, `../
 - Zustand: selector atomik; kalau mengembalikan array/objek baru wajib `useShallow`.
 - Tampilan utama = visual mesin (peta aliran); Gantt opsi 2. Pipa juga bisa berhenti.
 - Kejadian → `useProduction.getState().propose(...)` (atau `markDown`) → dialog usulan global di `AppShell`. Status jalan/berhenti hanya lewat `DownControl`.
-- Data masih dummy di `src/mocks/`; nanti diganti loader + openapi-fetch.
+- Halaman memakai loader route + openapi-fetch (`lib/api.ts`). Sisa dummy di `src/mocks/` hanya untuk dialog usulan kejadian hari H.
 - Cek sebelum selesai: `npm run typecheck && npm run lint && npm test && npm run build`.

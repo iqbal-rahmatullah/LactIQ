@@ -39,29 +39,41 @@ def farm_medians(df: pd.DataFrame) -> dict[str, np.ndarray]:
 
 
 def sim_remaining(
-    df: pd.DataFrame, rows: np.ndarray, event_col: str, dur: dict[str, np.ndarray]
+    df: pd.DataFrame,
+    rows: np.ndarray,
+    event_col: str,
+    dur: dict[str, np.ndarray],
+    end_col: str = "degassing_end_time",
+    seen: pd.DataFrame | None = None,
 ) -> np.ndarray:
-    """Sisa menit sampai susu siap menurut simulasi dari kondisi nyata pada waktu kejadian."""
-    m = {c: minutes(df[c]) for c in ["actual_departure_time", "actual_arrival_time", *DONE]}
+    """Sisa menit sampai `end_col` (bawaan: susu siap) menurut simulasi dari kondisi nyata.
+
+    `seen` = catatan tombol yang terlihat di aplikasi (riset: tombol telat/terlewat); truk lain
+    dibaca dari situ, truk yang ditebak tetap memakai jam aslinya.
+    """
+    cols = ["actual_departure_time", "actual_arrival_time", *DONE]
+    true = {c: minutes(df[c]) for c in cols}
+    shown = true if seen is None else {c: minutes(seen[c]) for c in cols}
     eta = minutes(df["eta_delivery_note"])
     bay = pd.to_numeric(df["bay_id"].astype("string").str[-1], errors="coerce").to_numpy() - 1
     order = np.argsort(eta, kind="stable")
     eta_sorted = eta[order]
     out = np.empty(len(rows))
     for n, i in enumerate(rows):
-        t = m[event_col][i]
+        t = true[event_col][i]
         lo, hi = np.searchsorted(eta_sorted, [t - 12 * 60, t + 8 * 60])
         window = order[lo:hi]
         if i not in window:
             window = np.append(window, i)
         trucks = []
         for j in window:
+            m = true if j == i else shown
             if m["actual_arrival_time"][j] <= t:
                 arr = m["actual_arrival_time"][j]
             elif m["actual_departure_time"][j] <= t:
-                arr = max(m["actual_departure_time"][j] + dur["tempuh"][j], t)
+                arr = max(m["actual_departure_time"][j] + dur["tempuh"][j], t + 1)
             else:
-                arr = max(eta[j] + dur["telat_sj"][j], t)
+                arr = max(eta[j] + dur["telat_sj"][j], t + 1)  # belum tiba: tidak menyalip
             actual = {c: m[c][j] for c in DONE if m[c][j] <= t}
             trucks.append(
                 Truck(
@@ -78,13 +90,17 @@ def sim_remaining(
                 )
             )
         res = simulate(trucks, now=t)
-        end = res[int(np.flatnonzero(window == i)[0])].degassing_end_time
+        end = getattr(res[int(np.flatnonzero(window == i)[0])], end_col)
         out[n] = (end if end is not None else np.nan) - t
     return out
 
 
-def live_features(df: pd.DataFrame, event: str) -> tuple[pd.DataFrame, np.ndarray]:
-    cutoff = minutes(df[EVENTS[event]])
+def live_features(
+    df: pd.DataFrame, event: str, cutoff: np.ndarray | None = None
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """Fitur hibrida. `cutoff` menimpa jam tombol dari `df` (riset: catatan tombol terganggu)."""
+    if cutoff is None:
+        cutoff = minutes(df[EVENTS[event]])
     X = schedule_features(df)
     known, value = minutes(df["degassing_end_time"]), df["susu_siap"].to_numpy(float)
     for tag, group in (("farm", df["farm_id"].to_numpy()), ("all", None)):

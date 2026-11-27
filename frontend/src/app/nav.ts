@@ -47,7 +47,7 @@ export const NAV: NavItem[] = [
     short: 'Laporan',
     icon: FileBarChart2,
     tabs: [
-      { to: '/laporan', label: 'Neraca & loss' },
+      { to: '/laporan', label: 'Neraca volume' },
       { to: '/laporan/telusur', label: 'Telusur asal susu' },
     ],
   },

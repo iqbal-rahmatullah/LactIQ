@@ -2,14 +2,14 @@
 
 Sistem pendukung keputusan PPIC untuk pabrik susu UHT/ESL (Greenfields, hackathon PLAY IT 2026).
 LactIQ menyusun jadwal produksi dari hulu ke hilir (truk → lab → tangki → sterilizer → aseptic tank → filler),
-lalu menyusun ulang otomatis saat ada kejadian: truk telat, lab tidak lolos, mesin/pipa berhenti, atau kerak terdeteksi sensor.
+lalu menyusun ulang otomatis saat ada kejadian: truk telat, lab tidak lolos, atau mesin/pipa berhenti.
 
 ## Struktur repo
 
 ```
 lactiq/
 ├── frontend/   React 19 + Vite 8 + TypeScript 7 + Tailwind 4 + Zustand 5 + React Router 8 + React Flow 13
-├── backend/    Python 3.12 + FastAPI + SQLAlchemy 2.1 + Alembic + OR-Tools CP-SAT + APScheduler (kerangka, belum ada logika)
+├── backend/    Python 3.12 + FastAPI + SQLAlchemy 2.1 + Alembic + OR-Tools CP-SAT + APScheduler
 ├── docs/
 │   ├── rules/      aturan pengembangan (WAJIB dibaca sebelum mengubah kode)
 │   ├── research/   hasil riset best practice + URL sumber resmi
@@ -39,5 +39,6 @@ lactiq/
 
 ## Status
 
-- Frontend: semua halaman sudah dibuat dengan data dummy (`frontend/src/mocks/`), bisa diklik: peta aliran + dialog usulan/sensor, kanvas jadwal blok, plan mingguan yang bisa diedit, penerimaan (truk telat dari ETA, lab gagal 3 opsi), laporan, dan Pengaturan (editor mesin & pipa sesuai dataset, aturan & batas).
-- Backend: kerangka folder + konfigurasi. Endpoint, model, solver, dan job dikerjakan tim (lihat `backend/README.md`).
+- Memakai API (data final mitra): Beranda, Jadwal blok (kampanye CP-SAT + kanvas seret yang diperiksa aturan), Plan mingguan, Kecukupan susu, Penerimaan, Jadwal truk, Produksi (peta aliran & Gantt dari jadwal berlaku), Tangki, Neraca volume, Telusur asal susu (perkiraan dari jam), Pengaturan (Mesin & pipa, Aturan & batas, Truk).
+- Masih dummy: dialog usulan kejadian hari H (`ProposalDialog`, `mocks/orders.ts`) dan status berhenti yang belum disimpan ke backend.
+- Backend: master final (`scripts.import_master`), neraca dari log (`scripts.import_neraca`), penjadwal kampanye `app/solver/` (greedy → CP-SAT + pemeriksa aturan), versi jadwal (usulan → berlaku). Lihat `backend/README.md`.

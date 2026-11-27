@@ -18,7 +18,7 @@ src/
 ├── components/
 │   ├── ui/         komponen dasar: primitives (Button, Card, Pill, Kpi, Field, Segmented…), Dialog, Stepper, PageHeader, Toaster, tone.ts
 │   └── charts/     Gantt, LineChart (SVG tanpa library)
-├── stores/         Zustand: production (status, usulan, sensor), receiving, plantConfig (editor), settings, toast
+├── stores/         Zustand: production (status live dari jadwal, berhenti, usulan), receiving, plantConfig (editor), clock, toast
 ├── mocks/          data dummy (diganti API nanti)
 ├── lib/            utilitas murni: cn, format, machines
 ├── types/          tipe domain (nanti diganti hasil generate OpenAPI)
@@ -70,7 +70,7 @@ src/
 1. Backend menyediakan OpenAPI (`/api/openapi.json`).
 2. `npx openapi-typescript http://localhost:8000/api/openapi.json -o src/types/api.d.ts`
 3. Ganti impor `@/mocks/...` di halaman dengan `loader` route yang memanggil `openapi-fetch`.
-4. SSE (`/api/stream`) memperbarui store `production`/`receiving` (status mesin, truk, sensor).
+4. SSE (`/api/stream`) memperbarui store `production`/`receiving` (status mesin, truk).
 5. Dev: Vite mem-proxy `/api` ke `http://localhost:8000` (`vite.config.ts`), jadi tidak perlu CORS.
 
 ## Tes & cek sebelum selesai
@@ -88,12 +88,13 @@ npm run build
 ## Catatan fitur (Nov 2026)
 
 - **Loading bar** (`react-top-loading-bar`): `app/TopLoader.tsx` jalan saat pindah halaman dan selama halaman lazy dimuat; `Toaster` mengilatkan bar setiap ada toast (aksi). Jangan pasang bar manual di halaman.
-- **Pengaturan → Aturan & batas**: nilai di `stores/settings.ts` (persist localStorage sampai backend siap). Komponen membaca nilai lewat selector (contoh: `WaitBudget` membaca `tolerance_time_min`). Kunci snake_case = nama field backend.
+- **Pengaturan → Aturan & batas**: nilai dari `GET /api/settings`, dimuat sekali oleh route induk (`app/settings.ts`). Komponen membaca lewat `useSettings(selector)` (contoh: `WaitBudget` membaca `tolerance_time_min`); simpan = `PUT /api/settings` lalu revalidate. Lama CIP dan batas simpan ada per mesin di master, bukan di sini.
 - **Template Excel**: file di `public/templates/` dibuat oleh `backend/scripts/make_excel_templates.py`. Ubah kolom di skrip, jalankan ulang, jangan edit .xlsx manual.
-- **Kanvas jadwal** (`features/rencana/ScheduleBoard.tsx` + `reflow.ts`): hitung ulang di browser hanya pratinjau; angka final dari solver backend.
+- **Jadwal blok** (`features/rencana/BlokPage.tsx`): kampanye dari `GET /api/schedules`. Kanvas seret (`CampaignBoard.tsx`) hanya menggeser jam di jalurnya; setiap geser diperiksa `POST /api/schedules/check` (pemeriksa aturan backend) dan baru jadi usulan lewat `POST /api/schedules/draft`.
 - **Teks tidak boleh terpotong (truncate)** pada label yang menjelaskan arti; pakai scroll horizontal, ikon + legenda, atau baris kedua.
 - **Kartu responsif**: `CardTitle` memberi judul basis 14rem supaya konten kanan turun ke baris baru di HP. Cek setiap halaman di lebar 390 px.
-- **Editor Mesin & pipa**: parameter aset mengikuti kolom dataset (`mocks/assets.ts`, `editor/catalog.ts`). `null` = di dataset masih "X". Field yang N/A per jenis aset diatur di `numFieldsFor()`.
+- **Editor Mesin & pipa**: isi dari `GET /api/plant-config` (master final), simpan `PUT /api/plant-config` (`editor/initial.ts` → `fromConfig`/`toConfig`; pipa grup dipecah per anggota, pipa batas pabrik dipertahankan). Field per jenis aset = kolom yang terisi di master (`numFieldsFor()`).
+- **Peta aliran live** (`features/produksi/live.ts`): status sterilizer, aseptic tank, dan filler dihitung dari jadwal berlaku pada jam demo; bay dari truk. Mesin hulu yang belum punya catatan ditampilkan "belum dipantau", bukan angka karangan.
 - **Jalur pipa**: semua diagram React Flow dibungkus `PipeRoutes` (`features/plant/routing.ts`); edge memakai `useRoutedPath()` supaya pipa tidak menumpuk/menembus mesin. Edge baru wajib ikut pola ini.
 - **Komentar**: tulis hanya kalau menjelaskan *kenapa* atau batasan yang tidak terlihat dari kode. Jangan pembatas section, label JSX, atau docstring yang mengulang nama fungsi.
 - **Header & grup (editor)**: topologi awal editor mengikuti `asset_connections` (`mocks/assets.ts` → `CONNECTIONS`, `HEADERS`, `GROUPS`). Grup = node `egroup` berisi anggota (`parentId`); pipa ke grup berarti ke semua anggota. Bubarkan grup memecah pipa grup ke tiap anggota.

@@ -42,12 +42,15 @@ export const NUM_FIELDS: Record<NumKey, { label: string; unit: string; help: str
   max_parallel_transfers: { label: 'Transfer bersamaan maks.', unit: 'aliran', help: 'Berapa aliran boleh lewat header ini pada waktu yang sama' },
 }
 
-/** Parameter yang berlaku per jenis (yang N/A di dataset tidak ditampilkan). */
+const FLOW: NumKey[] = ['input_flow_lph', 'output_flow_lph', 'cip_duration_minutes']
+
+/** Parameter yang berlaku per jenis, mengikuti kolom yang terisi di master final (N/A tidak ditampilkan). */
 export function numFieldsFor(kind: EquipKind): NumKey[] {
-  if (kind === 'filler') return ['speed_packph', 'capacity_l', 'input_flow_lph', 'output_flow_lph', 'holding_time_limit_hours', 'cip_duration_minutes']
-  if (kind === 'header') return ['max_parallel_transfers', 'input_flow_lph', 'output_flow_lph', 'cip_duration_minutes']
-  if (kind === 'separator') return ['process_speed_lph', 'input_flow_lph', 'output_flow_lph', 'cip_duration_minutes']
-  return ['capacity_l', 'process_speed_lph', 'input_flow_lph', 'output_flow_lph', 'holding_time_limit_hours', 'cip_duration_minutes']
+  if (kind === 'filler') return ['speed_packph', ...FLOW]
+  if (kind === 'header') return FLOW
+  if (kind === 'premix' || kind === 'mix') return ['capacity_l', 'process_speed_lph', 'holding_time_limit_hours', ...FLOW]
+  if (kind === 'rmt' || kind === 'sfp' || kind === 'cream' || kind === 'aseptic') return ['capacity_l', 'holding_time_limit_hours', ...FLOW]
+  return ['process_speed_lph', ...FLOW]
 }
 
 export const emptySpec = (name: string): AssetSpec => ({

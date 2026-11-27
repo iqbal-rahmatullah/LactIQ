@@ -7,7 +7,6 @@ import { clockLabel, useClock } from '@/stores/clock'
 import { Toaster } from '@/components/ui/Toaster'
 import { ProposalDialog } from '@/features/produksi/ProposalDialog'
 import { MilkAlertBanner } from '@/features/rencana/MilkAlertBanner'
-import { SensorDialog } from '@/features/produksi/SensorDialog'
 import { NAV, SETTINGS, type NavItem } from './nav'
 import { PageFallback, RouteProgress } from './TopLoader'
 
@@ -170,7 +169,6 @@ export function AppShell() {
           </div>
         </nav>
         <ProposalDialog />
-        <SensorDialog />
         <Toaster />
       </div>
     </LoadingBarContainer>

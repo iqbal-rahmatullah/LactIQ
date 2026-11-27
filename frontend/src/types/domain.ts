@@ -13,8 +13,14 @@ export interface Machine {
   level?: number
   content?: string
   volumeL?: number
+  /** Kode kampanye yang sedang jalan di mesin ini. */
   orderId?: string
   reading?: string
+  /** Teks pendek di bawah gambar mesin di peta (detail lengkap di `reading`). */
+  label?: string
+  progress?: number
+  /** ID cairan kampanye berjalan (warna). */
+  liquid?: string
 }
 
 export type PipeKind = 'susu' | 'cream' | 'premix' | 'campuran'
@@ -71,8 +77,8 @@ export interface GanttBlock {
   end: number
   label?: string
   color: string
-  /** order = biasa, new = berubah di usulan, ghost = rencana lama, down = berhenti, cip = pembersihan */
-  variant?: 'order' | 'new' | 'ghost' | 'down' | 'cip' | 'truck'
+  /** order = biasa, new = berubah di usulan, ghost = rencana lama, down = berhenti, cip = pembersihan, prep = langkah awal / ganti produk */
+  variant?: 'order' | 'new' | 'ghost' | 'down' | 'cip' | 'truck' | 'prep'
 }
 
 export interface GanttRow {
@@ -89,7 +95,7 @@ export interface GanttGroup {
   rows: GanttRow[]
 }
 
-export type EventKind = 'downtime' | 'truk' | 'kerak' | 'lab' | 'jadwal'
+export type EventKind = 'downtime' | 'truk' | 'lab' | 'jadwal'
 
 export interface PlantEvent {
   id: string

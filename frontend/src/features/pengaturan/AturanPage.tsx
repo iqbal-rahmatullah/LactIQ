@@ -1,10 +1,32 @@
 import { useState } from 'react'
-import { CalendarClock, Droplets, Minus, Plus, RotateCcw, Save, ShieldAlert, Sparkles, Thermometer, Truck, Undo2, type LucideIcon } from 'lucide-react'
-import { Button, Card, Pill, Segmented } from '@/components/ui/primitives'
+import { useLoaderData, useRevalidator, useRouteLoaderData } from 'react-router'
+import {
+  CalendarClock,
+  CircleAlert,
+  Droplets,
+  ListOrdered,
+  Minus,
+  Plus,
+  Power,
+  RotateCcw,
+  Save,
+  ServerCrash,
+  ShieldAlert,
+  Sparkles,
+  Truck,
+  Undo2,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react'
+import { SETTINGS_DEFAULT, type RootData, type Settings } from '@/app/settings'
+import { Banner, Button, ButtonLink, Card, Pill, Segmented } from '@/components/ui/primitives'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { CATALOG } from '@/features/data-pabrik/editor/catalog'
+import { api, errorText, type AssetBody } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { SETTINGS_DEFAULT, useSettings, type Settings } from '@/stores/settings'
+import { num } from '@/lib/format'
 import { useToast } from '@/stores/toast'
+import type { PlantData } from './loaders'
 
 type Key = keyof Settings
 type FieldDef = { key: Key; label: string; help: string; when?: (s: Settings) => boolean } & (
@@ -18,7 +40,6 @@ interface Section {
   sub: string
   icon: LucideIcon
   fields: FieldDef[]
-  note?: string
 }
 
 const HISTORY_OR_FIXED = [
@@ -95,19 +116,10 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'tangki',
-    title: 'Tangki & holding',
-    sub: 'Batas umur susu di tangki dan level minimum.',
+    title: 'Tangki & batas simpan',
+    sub: 'Batas umur susu ada per tangki (dari master). Di sini ambang peringatan dan level minimum.',
     icon: Droplets,
     fields: [
-      {
-        key: 'holding_limit_h',
-        type: 'number',
-        unit: 'jam',
-        min: 1,
-        max: 72,
-        label: 'Batas holding bawaan',
-        help: 'Umur maksimal susu di tangki. Bisa dibedakan per tangki di Mesin & pipa. Mengisi ulang tidak mereset umur susu lama.',
-      },
       {
         key: 'holding_warn_pct',
         type: 'number',
@@ -115,8 +127,8 @@ const SECTIONS: Section[] = [
         step: 5,
         min: 10,
         max: 100,
-        label: 'Peringatan holding',
-        help: 'Tangki ditandai kuning saat umur susu mencapai persen ini dari batas.',
+        label: 'Peringatan batas simpan',
+        help: 'Tangki ditandai kuning saat umur susu mencapai persen ini dari batas simpannya.',
       },
       {
         key: 'min_level_pct',
@@ -130,49 +142,11 @@ const SECTIONS: Section[] = [
     ],
   },
   {
-    id: 'cip',
-    title: 'CIP & ganti produk',
-    sub: 'Lama pembersihan dan pergantian di filler.',
+    id: 'ganti',
+    title: 'Ganti produk & CIP',
+    sub: 'Lama ganti produk di filler. Lama CIP ada per mesin (dari master); aturan di bawah menentukan kapan CIP wajib.',
     icon: Sparkles,
-    note: 'Angka contoh. Dataset belum mengisi durasinya, nanti diganti nilai final.',
     fields: [
-      {
-        key: 'cip_flavour_min',
-        type: 'number',
-        unit: 'menit',
-        step: 5,
-        min: 0,
-        max: 300,
-        label: 'CIP rasa → Full Cream',
-        help: 'Cokelat atau stroberi ke Full Cream wajib CIP dulu.',
-      },
-      {
-        key: 'cip_ch_st_min',
-        type: 'number',
-        unit: 'menit',
-        step: 5,
-        min: 0,
-        max: 300,
-        label: 'CIP cokelat ↔ stroberi',
-        help: 'Wajib di setiap aset yang dilalui kedua rasa.',
-      },
-      {
-        key: 'cip_end_production_min',
-        type: 'number',
-        unit: 'menit',
-        step: 5,
-        min: 0,
-        max: 300,
-        label: 'CIP akhir produksi',
-        help: 'Setelah produksi selesai.',
-      },
-      { key: 'cip_empty_min', type: 'number', unit: 'menit', step: 5, min: 0, max: 300, label: 'CIP tangki kosong', help: 'Setelah volume simpan habis.' },
-      {
-        key: 'cip_dedup',
-        type: 'toggle',
-        label: 'Gabungkan CIP yang bersamaan',
-        help: 'Kalau beberapa pemicu jatuh di siklus yang sama, cukup satu kali CIP.',
-      },
       {
         key: 'changeover_variant_min',
         type: 'number',
@@ -181,7 +155,7 @@ const SECTIONS: Section[] = [
         min: 0,
         max: 240,
         label: 'Ganti rasa',
-        help: 'Prioritas 1. Mengalahkan ganti ukuran dan ganti kertas.',
+        help: 'Dicek pertama. Kalau rasa berubah, ganti ukuran dan ganti kertas tidak dihitung lagi.',
       },
       {
         key: 'changeover_size_min',
@@ -191,7 +165,7 @@ const SECTIONS: Section[] = [
         min: 0,
         max: 240,
         label: 'Ganti ukuran kemasan',
-        help: 'Prioritas 2. Rasa sama, ukuran beda (walau pasar beda).',
+        help: 'Dicek kedua. Rasa sama, ukuran beda (walau pasar juga beda).',
       },
       {
         key: 'changeover_paper_min',
@@ -201,22 +175,22 @@ const SECTIONS: Section[] = [
         min: 0,
         max: 240,
         label: 'Ganti kertas',
-        help: 'Prioritas 3. Rasa dan ukuran sama, pasar lokal/ekspor beda.',
+        help: 'Dicek ketiga. Rasa dan ukuran sama, pasar lokal/ekspor beda.',
       },
     ],
   },
   {
     id: 'berhenti',
-    title: 'Mesin berhenti & sensor',
-    sub: 'Perkiraan lama berhenti dan ambang peringatan kerak.',
-    icon: Thermometer,
+    title: 'Mesin berhenti',
+    sub: 'Perkiraan lama berhenti saat mesin atau pipa ditandai berhenti.',
+    icon: Power,
     fields: [
       {
         key: 'downtime_estimate_mode',
         type: 'choice',
         options: HISTORY_OR_FIXED,
         label: 'Perkiraan lama berhenti',
-        help: 'Dari riwayat = median kejadian dengan alasan yang sama.',
+        help: 'Dari riwayat = median kejadian dengan alasan yang sama di log pabrik.',
       },
       {
         key: 'downtime_default_min',
@@ -226,43 +200,7 @@ const SECTIONS: Section[] = [
         min: 5,
         max: 480,
         label: 'Lama berhenti bawaan',
-        help: 'Dipakai kalau belum ada riwayat, atau perkiraan memakai nilai tetap.',
-      },
-      {
-        key: 'sensor_setpoint_c',
-        type: 'number',
-        unit: '°C',
-        step: 0.5,
-        min: 100,
-        max: 150,
-        label: 'Setpoint suhu sterilizer',
-        help: 'Suhu normal yang dijaga.',
-      },
-      {
-        key: 'sensor_lower_limit_c',
-        type: 'number',
-        unit: '°C',
-        step: 0.5,
-        min: 100,
-        max: 150,
-        label: 'Batas bawah suhu',
-        help: 'Di bawah ini produk harus ditahan QA.',
-      },
-      {
-        key: 'sensor_below_min',
-        type: 'number',
-        unit: 'menit',
-        step: 5,
-        min: 1,
-        max: 60,
-        label: 'Lama di bawah batas',
-        help: 'Peringatan kerak muncul kalau suhu di bawah batas selama ini.',
-      },
-      {
-        key: 'sensor_field_confirm',
-        type: 'toggle',
-        label: 'Wajib konfirmasi lapangan',
-        help: 'Peringatan sensor baru mengubah jadwal setelah dicek operator.',
+        help: 'Dipakai kalau alasan itu belum punya riwayat (mis. pipa), atau perkiraan memakai nilai tetap.',
       },
     ],
   },
@@ -319,6 +257,73 @@ const SECTIONS: Section[] = [
     ],
   },
 ]
+
+const CIP_RULES: [title: string, text: string][] = [
+  ['Rasa ke Full Cream', 'Cokelat atau stroberi ke Full Cream: CIP dulu di semua aset yang dilalui.'],
+  ['Cokelat ↔ stroberi', 'Wajib CIP di aset yang dilalui kedua rasa.'],
+  ['Akhir kampanye', 'Sterilizer dan aseptic tank dicuci di akhir setiap kampanye sebelum dipakai lagi.'],
+  ['Tangki kosong', 'Tangki yang habis wajib CIP sebelum diisi lagi, walau produknya sama.'],
+  ['Pemicu bersamaan', 'Satu kali CIP menutup beberapa pemicu; lamanya tidak dihitung dua kali.'],
+]
+
+const LABEL_OF_TYPE: Record<string, string> = Object.fromEntries(Object.values(CATALOG).map((k) => [k.type, k.label]))
+
+/** Ringkas satu kolom master per jenis aset: [jenis, "14–18", jumlah, nilai terbesar]. */
+function byType(assets: AssetBody[], key: 'holding_time_limit_hours' | 'cip_duration_minutes') {
+  const groups = new Map<string, number[]>()
+  for (const a of assets) {
+    const v = a[key]
+    if (v === null || v === undefined || !LABEL_OF_TYPE[a.asset_type]) continue
+    groups.set(a.asset_type, [...(groups.get(a.asset_type) ?? []), v])
+  }
+  return [...groups].map(([type, vs]) => {
+    const lo = Math.min(...vs)
+    const hi = Math.max(...vs)
+    return { label: LABEL_OF_TYPE[type], range: lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`, n: vs.length, hi }
+  })
+}
+
+function MasterBars({
+  config,
+  field,
+  unit,
+  title,
+}: {
+  config: PlantData['config']
+  field: 'holding_time_limit_hours' | 'cip_duration_minutes'
+  unit: string
+  title: string
+}) {
+  if (!config) return <p className="text-xs font-semibold text-danger">Master mesin belum termuat dari server.</p>
+  const rows = byType(config.assets, field).sort((a, b) => b.hi - a.hi)
+  const top = Math.max(...rows.map((r) => r.hi))
+  return (
+    <div className="rounded-2xl bg-bg p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="text-[13px] font-extrabold">{title}</span>
+        <Pill tone="brand">dari master</Pill>
+        <ButtonLink to="/pengaturan" size="sm" variant="secondary" icon={Workflow} className="ml-auto">
+          Ubah per mesin
+        </ButtonLink>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {rows.map((r) => (
+          <li key={r.label} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 text-xs">
+            <span className="font-bold">
+              {r.label} <span className="font-medium text-muted">×{r.n}</span>
+            </span>
+            <span className="h-2.5 rounded-full bg-line">
+              <span className="block h-full rounded-full bg-brand" style={{ width: `${(r.hi / top) * 100}%` }} />
+            </span>
+            <span className="font-extrabold whitespace-nowrap">
+              {r.range} {unit}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 function Stepper({
   value,
@@ -422,77 +427,115 @@ function TolerancePreview({ s }: { s: Settings }) {
   )
 }
 
-function SensorPreview({ s }: { s: Settings }) {
-  const lo = s.sensor_lower_limit_c - 2
-  const hi = s.sensor_setpoint_c + 2
-  const at = (c: number) => `${((c - lo) / (hi - lo)) * 100}%`
-  const bad = s.sensor_lower_limit_c >= s.sensor_setpoint_c
+function ChangeoverPreview({ s, config }: { s: Settings; config: PlantData['config'] }) {
+  const steps: [string, string, number][] = [
+    ['1', 'Rasa beda', s.changeover_variant_min],
+    ['2', 'Rasa sama, ukuran beda', s.changeover_size_min],
+    ['3', 'Rasa & ukuran sama, pasar beda', s.changeover_paper_min],
+    ['4', 'Produk sama', 0],
+  ]
   return (
-    <div className="rounded-2xl bg-bg p-4">
-      <div className="mb-3 flex items-center gap-2 text-[13px] font-extrabold">
-        <Thermometer className="size-4 text-brand" aria-hidden />
-        Pratinjau ambang suhu
+    <div className="flex flex-col gap-4">
+      <div className="rounded-2xl bg-bg p-4">
+        <div className="mb-3 flex items-center gap-2 text-[13px] font-extrabold">
+          <ListOrdered className="size-4 text-brand" aria-hidden />
+          Urutan cek di filler: berhenti di yang pertama cocok
+        </div>
+        <ol className="grid gap-2 sm:grid-cols-4">
+          {steps.map(([n, text, min]) => (
+            <li key={n} className="flex items-center gap-2.5 rounded-xl bg-white p-3 ring-1 ring-line">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-extrabold text-brand">{n}</span>
+              <span className="text-xs leading-snug">
+                <span className="block font-bold">{text}</span>
+                <span className="text-sm font-extrabold">{min} menit</span>
+              </span>
+            </li>
+          ))}
+        </ol>
       </div>
-      <div className="relative h-4 rounded-full bg-gradient-to-r from-danger via-warn-dot to-ok-dot">
-        {[
-          [s.sensor_lower_limit_c, 'batas bawah', 'text-danger'],
-          [s.sensor_setpoint_c, 'setpoint', 'text-ok'],
-        ].map(([c, l, cls]) => (
-          <span key={l} className="absolute top-1/2 h-6 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink" style={{ left: at(Number(c)) }}>
-            <span className={cn('absolute top-7 left-1/2 -translate-x-1/2 text-center text-[11px] font-bold whitespace-nowrap', cls)}>
-              {String(c).replace('.', ',')} °C
-              <span className="block font-medium text-muted">{l}</span>
-            </span>
-          </span>
-        ))}
+      <div className="rounded-2xl bg-bg p-4">
+        <div className="mb-3 text-[13px] font-extrabold">Kapan CIP wajib (aturan mitra)</div>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {CIP_RULES.map(([title, text]) => (
+            <li key={title} className="rounded-xl bg-white p-3 text-xs ring-1 ring-line">
+              <span className="block font-extrabold">{title}</span>
+              <span className="text-muted">{text}</span>
+            </li>
+          ))}
+        </ul>
       </div>
-      <div className="h-10" />
-      {bad && <p className="text-xs font-semibold text-danger">Batas bawah harus lebih rendah dari setpoint.</p>}
+      <MasterBars config={config} field="cip_duration_minutes" unit="menit" title="Lama CIP per mesin" />
     </div>
   )
 }
 
-const PREVIEW: Record<string, (p: { s: Settings }) => React.JSX.Element> = { truk: TolerancePreview, berhenti: SensorPreview }
+function HoldingPreview({ config }: { config: PlantData['config'] }) {
+  return <MasterBars config={config} field="holding_time_limit_hours" unit="jam" title="Batas simpan susu per tangki" />
+}
+
+function SchedulePreview() {
+  return (
+    <Banner tone="violet" icon={CircleAlert} title="Asumsi: panjang kampanye maksimal 8 jam">
+      Mengikuti batas simpan aseptic tank di master. Batas jam jalan sterilizer sebelum CIP belum ada di data mitra, jadi dianggap sama (perlu konfirmasi
+      mentor).
+    </Banner>
+  )
+}
 
 export function AturanPage() {
-  const saved = useSettings()
-  const save = useSettings((s) => s.save)
+  const root = useRouteLoaderData('root') as RootData | undefined
+  const { config, error: masterError } = useLoaderData() as PlantData
+  const saved = root?.settings ?? SETTINGS_DEFAULT
+  const revalidator = useRevalidator()
   const push = useToast((s) => s.push)
-  const pick = (src: Settings) => Object.fromEntries(Object.keys(SETTINGS_DEFAULT).map((k) => [k, src[k as Key]])) as Settings
-  const [draft, setDraft] = useState<Settings>(() => pick(saved))
+  const [draft, setDraft] = useState<Settings>(saved)
+  const [busy, setBusy] = useState(false)
   const [sectionId, setSectionId] = useState(SECTIONS[0].id)
   const section = SECTIONS.find((x) => x.id === sectionId) ?? SECTIONS[0]
   const changed = (keys: Key[]) => keys.filter((k) => draft[k] !== saved[k]).length
   const dirty = changed(Object.keys(SETTINGS_DEFAULT) as Key[])
   const set = (k: Key, v: string | number | boolean) => setDraft((d) => ({ ...d, [k]: v }) as Settings)
-  const Preview = PREVIEW[section.id]
+
+  const save = async () => {
+    setBusy(true)
+    try {
+      const { data, error } = await api.PUT('/api/settings', { body: draft })
+      if (!data) return push(`Belum tersimpan: ${errorText(error)}`, 'danger')
+      setDraft(data)
+      await revalidator.revalidate()
+      push(`${dirty} aturan disimpan. Susun jadwal berikutnya memakai nilai baru.`)
+    } catch {
+      push(`Belum tersimpan: ${errorText(null)}`, 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Aturan & batas"
-        sub="Angka yang dipakai mesin penjadwal. Setelah disimpan, langsung berlaku di semua halaman."
+        sub="Angka yang dipakai mesin penjadwal. Tersimpan di server dan berlaku di susun jadwal berikutnya; jadwal yang sedang berlaku tidak berubah."
         actions={
           <>
             <Button variant="ghost" icon={RotateCcw} onClick={() => setDraft({ ...SETTINGS_DEFAULT })}>
               Nilai bawaan
             </Button>
-            <Button variant="secondary" icon={Undo2} disabled={!dirty} onClick={() => setDraft(pick(saved))}>
+            <Button variant="secondary" icon={Undo2} disabled={!dirty} onClick={() => setDraft(saved)}>
               Batalkan
             </Button>
-            <Button
-              icon={Save}
-              disabled={!dirty || draft.sensor_lower_limit_c >= draft.sensor_setpoint_c}
-              onClick={() => {
-                save(draft)
-                push(`${dirty} aturan disimpan. Jadwal berikutnya memakai nilai baru.`)
-              }}
-            >
+            <Button icon={Save} disabled={!dirty || busy || !!root?.error} onClick={save}>
               Simpan{dirty ? ` (${dirty})` : ''}
             </Button>
           </>
         }
       />
+      {(root?.error || masterError) && (
+        <Banner tone="danger" icon={ServerCrash} title="Sebagian data belum termuat dari server">
+          {root?.error ? `Aturan: ${root.error}. Yang tampil nilai bawaan dan belum bisa disimpan. ` : ''}
+          {masterError ? `Master mesin: ${masterError}.` : ''}
+        </Banner>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
         <nav aria-label="Kelompok aturan" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:p-0">
@@ -529,13 +572,11 @@ export function AturanPage() {
           <div>
             <h2 className="text-lg font-extrabold">{section.title}</h2>
             <p className="text-[13px] text-muted">{section.sub}</p>
-            {section.note && (
-              <Pill tone="violet" className="mt-2">
-                {section.note}
-              </Pill>
-            )}
           </div>
-          {Preview && <Preview s={draft} />}
+          {section.id === 'truk' && <TolerancePreview s={draft} />}
+          {section.id === 'tangki' && <HoldingPreview config={config} />}
+          {section.id === 'ganti' && <ChangeoverPreview s={draft} config={config} />}
+          {section.id === 'jadwal' && <SchedulePreview />}
           <ul className="flex flex-col divide-y divide-line">
             {section.fields
               .filter((f) => !f.when || f.when(draft))

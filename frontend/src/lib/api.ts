@@ -16,3 +16,16 @@ export type Tanker = components['schemas']['TankerOut']
 /** Pesan error dari backend ({detail}) atau pesan umum kalau server tidak terjangkau. */
 export const errorText = (e: unknown) =>
   e && typeof e === 'object' && 'detail' in e && typeof e.detail === 'string' ? e.detail : 'Server LactIQ tidak bisa dihubungi'
+export type Settings = components['schemas']['SettingsBody']
+export type PlantConfig = components['schemas']['PlantConfig']
+export type AssetBody = components['schemas']['AssetBody']
+export type ConnectionBody = components['schemas']['ConnectionBody']
+export type Schedule = components['schemas']['ScheduleOut']
+export type ScheduleBundle = components['schemas']['ScheduleBundle']
+export type Campaign = components['schemas']['CampaignOut']
+export type CampaignDraft = components['schemas']['CampaignIn']
+export type Violation = components['schemas']['ViolationOut']
+export type ScheduleMetrics = components['schemas']['Metrics']
+export type NeracaDay = components['schemas']['NeracaOut']
+export type CampaignTrace = components['schemas']['CampaignTrace']
+export type TruckTrace = components['schemas']['TruckTrace']

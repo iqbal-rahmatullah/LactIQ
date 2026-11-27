@@ -15,14 +15,14 @@ backend/app/
 ├── main.py           FastAPI(lifespan=…), include_router, exception handler, CORS
 ├── core/config.py    Settings (pydantic-settings) + get_settings() ber-lru_cache
 ├── db/               base.py (DeclarativeBase + naming_convention), session.py (engine, SessionDep)
-├── models/           ORM per domain (asset, order, truck, schedule, event, sensor)
+├── models/           ORM per domain (master, plan, truck, schedule, neraca, event)
 ├── schemas/          Pydantic request/response per domain (terpisah dari ORM)
 ├── api/routers/      satu APIRouter per domain, tipis: terima schema → panggil service → kembalikan schema
 ├── services/         logika domain + query select(); tidak mengimpor fastapi
 ├── solver/           CP-SAT murni: dataclass masuk → dataclass keluar; tidak mengimpor DB/FastAPI
 ├── llm/              klien Ollama, definisi tool, fallback template
 ├── events.py         broker SSE in-memory
-└── jobs.py           job APScheduler (simulasi sensor tiap 1 menit, update ETA)
+└── jobs.py           job APScheduler (update ETA)
 ```
 
 ## Aturan inti
@@ -50,7 +50,7 @@ backend/app/
 ## Live (SSE)
 
 - Satu endpoint `GET /api/stream` (SSE bawaan FastAPI). Saat klien tersambung atau tersambung ulang, kirim snapshot penuh dulu, lalu perubahan.
-- Jenis event: `machine.status`, `pipe.status`, `truck.status`, `sensor.reading`, `schedule.proposal`.
+- Jenis event: `machine.status`, `pipe.status`, `truck.status`, `schedule.proposal`.
 
 ## Tooling & cek
 

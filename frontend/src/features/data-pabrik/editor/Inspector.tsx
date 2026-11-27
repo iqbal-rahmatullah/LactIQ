@@ -224,7 +224,7 @@ function AssetForm({ id, kind }: { id: string; kind: EquipKind }) {
             <NumBox key={k} {...NUM_FIELDS[k]} value={spec[k] ?? null} onFocus={snapshot} onChange={(v) => updateSpec(id, { [k]: v })} />
           ))}
         </div>
-        {filled < fields.length && <p className="text-[11px] text-muted">Di dataset nilainya masih “X”. Isi kalau angka final sudah ada.</p>}
+        {filled < fields.length && <p className="text-[11px] text-muted">Parameter yang wajib untuk jenis aset ini harus terisi sebelum disimpan.</p>}
       </Section>
 
       {kind === 'filler' && (

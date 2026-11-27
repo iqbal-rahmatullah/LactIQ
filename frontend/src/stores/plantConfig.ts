@@ -1,9 +1,12 @@
 import { create } from 'zustand'
 import { addEdge, type Connection, type Edge, type EdgeChangeset, type Node, type NodeChangeset, type XYPosition } from '@xyflow/react'
 import { CATALOG, type AssetSpec, type EquipData, type EquipKind, type GroupData, type PipeData } from '@/features/data-pabrik/editor/catalog'
-import { boxOf, initial, layoutGroup, specFor, type Snapshot } from '@/features/data-pabrik/editor/initial'
+import { boxOf, fromConfig, initial, layoutGroup, specFor, type Snapshot } from '@/features/data-pabrik/editor/initial'
+import type { PlantConfig } from '@/lib/api'
 
 interface PlantConfigState extends Snapshot {
+  /** Isi terakhir dari server (dasar simpan dan "Kembalikan"). */
+  base: PlantConfig | null
   past: Snapshot[]
   future: Snapshot[]
   onNodesChange: (changes: NodeChangeset<Node>) => void
@@ -26,6 +29,9 @@ interface PlantConfigState extends Snapshot {
   ungroup: (groupId: string) => void
   undo: () => void
   redo: () => void
+  /** Muat isi server. Tanpa `force`, ubahan yang belum disimpan (ada riwayat undo) dipertahankan. */
+  load: (config: PlantConfig, force?: boolean) => void
+  /** Buang ubahan, kembali ke isi server terakhir. */
   reset: () => void
   /** Kembalikan id mesin yang belum tersambung pipa apa pun, sekaligus menandainya. */
   checkRoutes: () => string[]
@@ -47,6 +53,7 @@ export const usePlantConfig = create<PlantConfigState>()((set, get) => {
   }
   return {
     ...initial(),
+    base: null,
     past: [],
     future: [],
     onNodesChange: (changes) => set((s) => ({ nodes: changes.applyTo(s.nodes) })),
@@ -166,7 +173,14 @@ export const usePlantConfig = create<PlantConfigState>()((set, get) => {
         if (!next) return s
         return { ...next, future: s.future.slice(1), past: [...s.past, { nodes: s.nodes, edges: s.edges, specs: s.specs }] }
       }),
-    reset: () => set({ ...initial(), past: [], future: [] }),
+    load: (config, force) => {
+      if (!force && get().base && get().past.length) return
+      set({ ...fromConfig(config), base: config, past: [], future: [] })
+    },
+    reset: () => {
+      const base = get().base
+      set({ ...(base ? fromConfig(base) : initial()), past: [], future: [] })
+    },
     checkRoutes: () => {
       const { nodes, edges } = get()
       const linked = new Set(edges.flatMap((e) => [e.source, e.target]))

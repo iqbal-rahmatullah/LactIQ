@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Live, Running } from '@/features/produksi/live'
 import { MACHINES, PIPES } from '@/mocks/plant'
 import type { Machine, MachineStatus, Pipe } from '@/types/domain'
 
@@ -7,12 +8,6 @@ export interface Downtime {
   estimate: string
   reason: string
 }
-
-export type KerakStage = 'peringatan' | 'dicek' | 'ada-kerak' | 'tidak-ada' | 'selesai'
-
-/** Mesin dengan sensor (mock: hanya ST-05) dan tahap peringatan yang masih perlu tindakan. */
-export const SENSOR_MACHINE = 'ST-05'
-export const SENSOR_ACTIVE: KerakStage[] = ['peringatan', 'dicek', 'ada-kerak']
 
 /** Usulan jadwal dari satu kejadian. Terbuka sebagai dialog di mana pun kejadiannya dilaporkan. */
 export type Proposal =
@@ -26,20 +21,21 @@ interface ProductionState {
   pipeDown: Record<string, Downtime>
   downtimes: Record<string, Downtime>
   selectedId: string | null
+  /** Kode kampanye yang dilacak di peta. */
   orderFilter: string | null
-  kerak: KerakStage
+  running: Running[]
+  stockL: number | null
   proposal: Proposal | null
   proposalOpen: boolean
-  sensorOpen: boolean
   select: (id: string | null) => void
   setOrderFilter: (orderId: string | null) => void
   /** isPipe untuk pipa yang hanya ada di editor (mis. pipa header). */
   markDown: (id: string, d: Downtime, isPipe?: boolean) => void
   markUp: (id: string) => void
-  setKerak: (k: KerakStage) => void
   propose: (p: Proposal) => void
+  /** Terapkan status dari jadwal berlaku + truk; mesin yang ditandai berhenti tetap berhenti. */
+  applyLive: (live: Live) => void
   openProposal: (open: boolean) => void
-  openSensor: (open: boolean) => void
   approveProposal: () => void
   discardProposal: () => void
 }
@@ -50,13 +46,13 @@ export const useProduction = create<ProductionState>()((set) => ({
   machines: byId(MACHINES),
   pipes: byId(PIPES),
   pipeDown: {},
-  downtimes: { 'FL-09': { start: '10.05', estimate: '11.00', reason: 'Macet' } },
+  downtimes: {},
   selectedId: null,
   orderFilter: null,
-  kerak: 'peringatan',
+  running: [],
+  stockL: null,
   proposal: null,
   proposalOpen: false,
-  sensorOpen: false,
   select: (id) => set({ selectedId: id }),
   setOrderFilter: (orderFilter) => set({ orderFilter }),
   markDown: (id, d, isPipe) =>
@@ -85,10 +81,20 @@ export const useProduction = create<ProductionState>()((set) => ({
       const machines = s.machines[id] ? { ...s.machines, [id]: { ...s.machines[id], status: 'jalan' as MachineStatus } } : s.machines
       return { pipeDown, downtimes, machines }
     }),
-  setKerak: (kerak) => set({ kerak }),
   propose: (proposal) => set({ proposal, proposalOpen: true }),
+  applyLive: (live) =>
+    set((s) => {
+      const machines = Object.fromEntries(
+        Object.entries(s.machines).map(([id, m]) => {
+          const next = { ...m, ...live.machines[id] }
+          return [id, s.downtimes[id] ? { ...next, status: 'berhenti' as MachineStatus } : next]
+        }),
+      )
+      const on = (id: string) => (id === 'SFP' ? 'jalan' : machines[id]?.status)
+      const pipes = Object.fromEntries(Object.entries(s.pipes).map(([id, p]) => [id, { ...p, flowing: on(p.from) === 'jalan' && on(p.to) === 'jalan' }]))
+      return { machines, pipes, running: live.running, stockL: live.stockL }
+    }),
   openProposal: (proposalOpen) => set({ proposalOpen }),
-  openSensor: (sensorOpen) => set({ sensorOpen }),
   approveProposal: () => set({ proposal: null, proposalOpen: false }),
   discardProposal: () => set({ proposal: null, proposalOpen: false }),
 }))
