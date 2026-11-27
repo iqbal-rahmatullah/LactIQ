@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 import app.models.plan
+import app.models.schedule
 import app.models.tanker
 import app.models.truck  # noqa: F401  (mendaftarkan semua tabel ke Base.metadata)
 from alembic import context

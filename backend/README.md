@@ -1,6 +1,6 @@
 # LactIQ backend
 
-Logika mengikuti `../docs/rules/backend.md` dan `../docs/architecture.md`. Tahap awal yang sudah jalan: **receiving** (import jadwal truk → perkiraan tiap tahap dengan ML → tombol hari H) dan **target SKU mingguan + cek susu cukup**.
+Logika mengikuti `../docs/rules/backend.md` dan `../docs/architecture.md`. Sudah jalan: **receiving** (import jadwal truk → perkiraan tiap tahap dengan ML → tombol hari H), **target SKU mingguan + cek susu cukup**, dan **jadwal produksi CP-SAT** (generate mingguan, cek dampak susu, usulan susun ulang). Rencana & aturan: `../docs/cases/case2-cpsat-plan.md`.
 
 ```bash
 uv sync --all-groups         # dependensi + grup research (tuning model)
@@ -20,19 +20,35 @@ Tanpa `models/` aplikasi tetap jalan dengan median farm. Tanpa `DATA_DIR`, fitur
 |---|---|---|
 | `app/main.py` | app FastAPI, CORS, router, error domain → JSON | ada |
 | `app/core/` | Settings (`.env` + secrets), error domain | ada |
-| `app/api/routers/` | `health`, `trucks` (import jadwal, trip + perkiraan, tombol hari H), `plans` (target SKU, cek susu, keputusan) | ada |
+| `app/api/routers/` | `health`, `trucks` (import jadwal, trip + perkiraan, tombol hari H), `plans` (target SKU, cek susu, keputusan), `schedule` (jadwal produksi, usulan) | ada |
 | `app/db/` · `alembic/` | engine, `SessionDep`, Base + naming convention · migrasi | ada |
-| `app/models/` · `app/schemas/` | `TruckTrip`, `WeeklyTarget` · Pydantic per domain | ada |
+| `app/models/` · `app/schemas/` | `TruckTrip`, `WeeklyTarget`, `ScheduleRun/Item/Campaign` · Pydantic per domain | ada |
 | `app/ml/` | tahap & fitur (dipakai riset dan produk), simulasi antrean, predictor, `train.py`, `champions.json` (juara riset) | ada |
-| `app/services/` | `receiving` (perkiraan), `truck_import`, `trucks` (tombol), `weekly` (cek susu) | ada |
+| `app/services/` | `receiving` (perkiraan), `truck_import`, `trucks` (tombol), `weekly` (cek susu), `schedule` (jadwal + usulan) | ada |
 | `research/` | riset ML vs median (`audit` → `run_stages` → `run_chain` → `run_live` → `report`), hasil di `../docs/research/ml-vs-median-receiving.md` | ada |
-| `scripts/` | template Excel, data sampel November (`make_truck_schedule_nov.py`, `..._padat.py`, `make_weekly_targets_nov.py`) | ada |
-| `app/solver/` | CP-SAT murni (tanpa DB/FastAPI) | kosong |
+| `scripts/` | template Excel, data sampel November (`make_truck_schedule_nov.py`, `..._padat.py`, `make_weekly_targets_nov.py`), `backtest_schedule.py` (backtest & evaluasi penjadwal) | ada |
+| `app/solver/` | CP-SAT murni (tanpa DB/FastAPI): `master` (angka mesin, sementara hard-code), `split` (pemecahan), `greedy` (jadwal awal), `model`/`engine` (tahap 1–2), `plan` (minggu & susun ulang), `impact`, `metrics`, `tanks`, `validate` (pemeriksa aturan independen untuk test & backtest) | ada |
 | `app/llm/` | klien Ollama + ringkasan usulan, fallback template | kosong |
 
 ## Urutan kerja berikutnya
 
-1. `solver/`: blok 3 hari + susun ulang dengan perubahan minimal; masukan jam susu siap dari `services/receiving`.
-2. Kejadian → usulan + ringkasan template (truk telat, lab gagal, tidak datang).
+1. Parameter mesin dinamis menggantikan `app/solver/master.py` (hard-code dari CSV master mitra).
+2. Frontend memakai `/api/schedule/*` (peta aliran, kanvas jadwal, dialog usulan di halaman truk).
 3. `plant-config` + `settings`; `jobs.py` (latih ulang model malam hari) + SSE `/api/stream`.
-4. `llm/`: ringkasan usulan dengan fallback template.
+4. `llm/`: ringkasan usulan dengan fallback template (sekarang template saja).
+
+## Jadwal produksi (CP-SAT)
+
+| Endpoint | Kasus | Isi |
+|---|---|---|
+| `POST /api/schedule/weeks/{week}/generate` | 1 | susun 7 hari (blok 1 + blok 2) dari target + jam susu siap ML; setelah blok 1 dikunci, hanya blok 2 |
+| `GET /api/schedule/weeks/{week}` | – | jadwal berlaku: order per filler, kampanye per jalur, potongan + tangki simpan, ringkasan KPI |
+| `POST /api/schedule/weeks/{week}/lock` `{blok}` | 1 | kunci blok 1 (Sabtu) / blok 2 (Selasa) |
+| `GET /api/schedule/weeks/{week}/milk-impact` | 3 | cek cepat setelah tombol truk: aman / mundur / maju |
+| `POST /api/schedule/weeks/{week}/proposals` `{alasan, catatan}` | 2, 3 | usulan susun ulang (freeze, penalti geser); di blok 1 rencana blok 2 ikut disesuaikan |
+| `POST /api/schedule/proposals/{id}/approve` · `/reject` | – | usulan jadi jadwal berlaku / ditolak |
+
+Lama solver per tahap = `SOLVER_MAX_SECONDS` (generate = 2 blok × [cek jadwal awal + tahap 1 + tahap 2]).
+Backtest: `PYTHONPATH=. .venv/Scripts/python scripts/backtest_schedule.py ../dataset out.json 30 [skenario,...]`
+(minggu 1 Nov + backtest 25–31 Okt vs log asli; tiap jadwal diperiksa `app/solver/validate.py`).
+Hasil & evaluasi: `../docs/cases/case2-cpsat-evaluasi.md`.
