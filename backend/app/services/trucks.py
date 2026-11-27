@@ -128,6 +128,7 @@ def _to_out(t: TruckTrip, p: pd.Series, now: datetime | None) -> TripOut:
         farm_id=t.farm_id,
         origin=t.origin,
         planned_departure_time=t.planned_departure_time,
+        berangkat_awal=t.original_departure_time,
         planned_volume_l=t.planned_volume_l,
         eta_delivery_note=t.eta_delivery_note,
         status=_status(t, p, now),
@@ -155,6 +156,18 @@ def _to_out(t: TruckTrip, p: pd.Series, now: datetime | None) -> TripOut:
     )
 
 
+def trips_around(session: Session, first: date, last: date) -> list[TruckTrip]:
+    """Trip hari produksi `first`..`last` ±1 hari (antrean dipengaruhi truk di sekitarnya)."""
+    lo, hi = day_bounds(first - timedelta(days=1), last + timedelta(days=1))
+    return list(
+        session.scalars(
+            select(TruckTrip)
+            .where(TruckTrip.eta_delivery_note >= lo, TruckTrip.eta_delivery_note < hi)
+            .order_by(TruckTrip.eta_delivery_note, TruckTrip.delivery_id)
+        )
+    )
+
+
 def list_trips(
     session: Session,
     predictor: Predictor,
@@ -164,12 +177,7 @@ def list_trips(
     now: datetime | None,
 ) -> list[TripOut]:
     """Trip hari produksi `first`..`last` + perkiraan. Antrean dihitung dengan trip ±1 hari."""
-    lo, hi = day_bounds(first - timedelta(days=1), last + timedelta(days=1))
-    trips = session.scalars(
-        select(TruckTrip)
-        .where(TruckTrip.eta_delivery_note >= lo, TruckTrip.eta_delivery_note < hi)
-        .order_by(TruckTrip.eta_delivery_note, TruckTrip.delivery_id)
-    ).all()
+    trips = trips_around(session, first, last)
     if not trips:
         return []
     now_wib = utc_to_wib(now) if now is not None else None

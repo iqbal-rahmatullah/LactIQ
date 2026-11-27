@@ -248,3 +248,183 @@ def test_bay_tidak_terhalang_truk_yang_masuk_bay_sesudahnya(client: TestClient) 
     run_until_bay(client, 1, 0)  # dicatat belakangan, tapi terjadi lebih dulu
     r = event(client, 1, "masuk_bay", "2026-10-31T06:00:00Z", bay_id="UB-01")
     assert r.status_code == 200, r.text
+
+
+PLAN = "/api/truck-schedule/bay-plan"
+
+
+def gelombang(n: int = 8) -> list[dict[str, object]]:
+    """n truk FARM-01 ber-ETA 06.00, 06.02, …: 4 bay terisi truk 1–4, truk 5–8 antre."""
+    return [row(i + 1, jam=f"06:{2 * i:02d}") for i in range(n)]
+
+
+def apply(client: TestClient, changes: list[tuple[str, str]]) -> object:
+    body = [{"delivery_id": i, "planned_departure_time": jam} for i, jam in changes]
+    return client.post(PLAN + "/apply", json={"perubahan": body})
+
+
+def test_usulan_jam_berangkat_supaya_bay_tidak_bentrok(client: TestClient) -> None:
+    upload(client, gelombang())
+    plan = client.get(PLAN, params=DAY).json()
+    assert (plan["truk"], plan["bentrok"], plan["sisa_bentrok"]) == (8, 4, 0)
+    ids = [g["delivery_id"] for g in plan["geser"]]
+    assert ids == [f"FUT-RDLV-{n:05d}" for n in (5, 6, 7, 8)]
+    g = plan["geser"][0]
+    assert g["geser_mnt"] > 0 and g["antre_lama_mnt"] > 0
+    assert g["berangkat_baru"] > g["berangkat_lama"]
+    assert g["susu_siap_baru"] == g["susu_siap_lama"]  # truk hanya menunggu di farm
+    assert plan["susu_siap_geser_mnt"] == 0
+
+
+def test_terapkan_usulan_lalu_tidak_ada_yang_antre(client: TestClient) -> None:
+    upload(client, gelombang())
+    geser = client.get(PLAN, params=DAY).json()["geser"]
+    r = apply(client, [(g["delivery_id"], g["berangkat_baru"]) for g in geser])
+    assert r.status_code == 200, r.text
+    assert r.json() == {"jumlah": 4}
+    trips = {t["delivery_id"]: t for t in client.get("/api/truck-trips", params=DAY).json()}
+    t5, g5 = trips["FUT-RDLV-00005"], geser[0]
+    assert t5["planned_departure_time"] == g5["berangkat_baru"]
+    assert t5["eta_delivery_note"] == g5["eta_baru"]  # ETA surat jalan ikut mundur
+    assert t5["berangkat_awal"] == g5["berangkat_lama"]
+    assert trips["FUT-RDLV-00001"]["berangkat_awal"] is None
+    assert client.get(PLAN, params=DAY).json()["bentrok"] == 0
+
+
+def test_kembali_ke_jadwal_awal_membatalkan_geser(client: TestClient) -> None:
+    upload(client, gelombang())
+    g = client.get(PLAN, params=DAY).json()["geser"][0]
+    assert apply(client, [(g["delivery_id"], g["berangkat_baru"])]).status_code == 200
+    assert apply(client, [(g["delivery_id"], g["berangkat_lama"])]).status_code == 200
+    trips = {t["delivery_id"]: t for t in client.get("/api/truck-trips", params=DAY).json()}
+    assert trips[g["delivery_id"]]["planned_departure_time"] == g["berangkat_lama"]
+    assert trips[g["delivery_id"]]["berangkat_awal"] is None
+
+
+def test_jam_berangkat_tidak_boleh_lebih_awal_dari_jadwal_awal(client: TestClient) -> None:
+    upload(client, [row(1)])  # berangkat 04.34 WIB = 21.34 UTC
+    r = apply(client, [("FUT-RDLV-00001", "2026-10-31T21:00:00Z")])
+    assert r.status_code == 422
+    assert "mundur" in r.json()["detail"]
+
+
+def test_truk_yang_sudah_berangkat_tidak_digeser(client: TestClient) -> None:
+    upload(client, gelombang())
+    # Berangkat 05.21 WIB + tempuh 109 mnt = tiba 07.10, tetap urutan ke-5: antre, jam tetap.
+    event(client, 5, "berangkat", "2026-10-31T22:21:00Z")
+    plan = client.get(PLAN, params=DAY).json()
+    assert "FUT-RDLV-00005" not in [g["delivery_id"] for g in plan["geser"]]
+    assert plan["tidak_bisa_digeser"] == ["FUT-RDLV-00005"]
+    assert apply(client, [("FUT-RDLV-00005", "2026-11-01T01:00:00Z")]).status_code == 409
+
+
+def test_jadwal_berangkat_yang_sudah_lewat_tidak_digeser(client: TestClient) -> None:
+    upload(client, gelombang())  # jadwal berangkat 04.30–04.44 WIB
+    plan = client.get(PLAN, params={**DAY, "sekarang": "2026-10-31T22:00:00Z"}).json()  # 05.00
+    assert plan["geser"] == []
+    assert plan["sisa_bentrok"] == 4
+
+
+def trips_of(client: TestClient, params: dict[str, str] = DAY) -> dict[str, dict[str, object]]:
+    return {t["delivery_id"]: t for t in client.get("/api/truck-trips", params=params).json()}
+
+
+def test_satu_perubahan_salah_tidak_ada_yang_disimpan(client: TestClient) -> None:
+    upload(client, gelombang())
+    g = client.get(PLAN, params=DAY).json()["geser"][0]
+    # truk 1 dijadwalkan 04.30 WIB; 03.00 WIB lebih awal dari jadwal awal → ditolak
+    bad = ("FUT-RDLV-00001", "2026-10-31T20:00:00Z")
+    r = apply(client, [(g["delivery_id"], g["berangkat_baru"]), bad])
+    assert r.status_code == 422
+    t = trips_of(client)[g["delivery_id"]]
+    assert (t["planned_departure_time"], t["berangkat_awal"]) == (g["berangkat_lama"], None)
+
+
+def test_truk_tidak_dikenal_ditolak(client: TestClient) -> None:
+    upload(client, [row(1)])
+    assert apply(client, [("FUT-RDLV-09999", "2026-11-01T00:00:00Z")]).status_code == 404
+
+
+def test_delivery_id_ganda_ditolak(client: TestClient) -> None:
+    upload(client, [row(1)])
+    twice = [("FUT-RDLV-00001", "2026-10-31T22:00:00Z"), ("FUT-RDLV-00001", "2026-10-31T23:00:00Z")]
+    assert apply(client, twice).status_code == 422
+
+
+def test_daftar_perubahan_kosong_ditolak(client: TestClient) -> None:
+    assert client.post(PLAN + "/apply", json={"perubahan": []}).status_code == 422
+
+
+def test_jam_tanpa_zona_dianggap_wib(client: TestClient) -> None:
+    upload(client, [row(1)])  # berangkat 04.34, ETA surat jalan 06.04 WIB
+    assert apply(client, [("FUT-RDLV-00001", "2026-11-01T05:00:00")]).status_code == 200
+    t = trips_of(client)["FUT-RDLV-00001"]
+    assert t["planned_departure_time"] == "2026-10-31T22:00:00Z"  # 05.00 WIB
+    assert t["eta_delivery_note"] == "2026-10-31T23:30:00Z"  # 06.04 + 26 mnt = 06.30 WIB
+
+
+def test_isian_jam_tanpa_detik_kembali_ke_jadwal_awal(client: TestClient) -> None:
+    r0 = row(1)
+    r0["planned_departure_time"] = pd.Timestamp("2026-11-01 04:34:12")  # file mitra berdetik
+    upload(client, [r0])
+    awal = trips_of(client)["FUT-RDLV-00001"]
+    assert apply(client, [("FUT-RDLV-00001", "2026-11-01T05:00:00+07:00")]).status_code == 200
+    # PPIC mengetik 04.34 lagi lewat isian jam (tanpa detik) = batal geser
+    assert apply(client, [("FUT-RDLV-00001", "2026-11-01T04:34:00+07:00")]).status_code == 200
+    t = trips_of(client)["FUT-RDLV-00001"]
+    assert t["berangkat_awal"] is None
+    assert t["planned_departure_time"] == awal["planned_departure_time"]
+    assert t["eta_delivery_note"] == awal["eta_delivery_note"]
+
+
+def test_geser_berkali_kali_jadwal_awal_tetap_yang_pertama(client: TestClient) -> None:
+    upload(client, [row(1)])  # 04.34 WIB
+    # mundur, mundur lagi, lalu maju sedikit (masih setelah jadwal awal)
+    for jam in ("05:30", "06:00", "05:10"):
+        r = apply(client, [("FUT-RDLV-00001", f"2026-11-01T{jam}:00+07:00")])
+        assert r.status_code == 200, r.text
+    t = trips_of(client)["FUT-RDLV-00001"]
+    assert t["berangkat_awal"] == "2026-10-31T21:34:00Z"
+    assert t["planned_departure_time"] == "2026-10-31T22:10:00Z"
+
+
+def test_truk_tidak_datang_tidak_bisa_digeser(client: TestClient) -> None:
+    upload(client, [row(1)])
+    event(client, 1, "tidak_datang", "2026-11-01T01:00:00Z")
+    assert apply(client, [("FUT-RDLV-00001", "2026-11-01T00:00:00Z")]).status_code == 409
+
+
+def test_usulan_untuk_hari_tanpa_truk(client: TestClient) -> None:
+    plan = client.get(PLAN, params=DAY).json()
+    assert (plan["truk"], plan["bentrok"], plan["sisa_bentrok"], plan["geser"]) == (0, 0, 0, [])
+
+
+def test_truk_di_luar_rentang_tidak_digeser(client: TestClient) -> None:
+    besok = []
+    for r in gelombang():  # gelombang yang sama, sehari kemudian (2 Nov)
+        r["eta_delivery_note"] += pd.Timedelta(days=1)  # type: ignore[operator]
+        r["planned_departure_time"] += pd.Timedelta(days=1)  # type: ignore[operator]
+        besok.append(r)
+    upload(client, [row(20), *besok])
+    plan = client.get(PLAN, params=DAY).json()  # hanya 1 Nov
+    assert (plan["truk"], plan["bentrok"], plan["geser"]) == (1, 0, [])
+    assert (
+        client.get(PLAN, params={"mulai": "2026-11-02", "sampai": "2026-11-02"}).json()["bentrok"]
+        == 4
+    )
+
+
+def test_upload_ulang_mengembalikan_jadwal_mitra(client: TestClient) -> None:
+    upload(client, gelombang())
+    geser = client.get(PLAN, params=DAY).json()["geser"]
+    apply(client, [(g["delivery_id"], g["berangkat_baru"]) for g in geser])
+    upload(client, gelombang())
+    assert client.get(PLAN, params=DAY).json()["bentrok"] == 4
+    assert all(t["berangkat_awal"] is None for t in trips_of(client).values())
+
+
+def test_sekarang_tanpa_zona_dianggap_wib(client: TestClient) -> None:
+    upload(client, gelombang())  # jadwal berangkat truk 5–8: 04.38, 04.40, 04.42, 04.44 WIB
+    plan = client.get(PLAN, params={**DAY, "sekarang": "2026-11-01T04:40:00"}).json()
+    assert [g["delivery_id"] for g in plan["geser"]] == [f"FUT-RDLV-{n:05d}" for n in (6, 7, 8)]
+    assert plan["tidak_bisa_digeser"] == ["FUT-RDLV-00005"]

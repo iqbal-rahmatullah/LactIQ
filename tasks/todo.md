@@ -19,3 +19,9 @@ Rencana lengkap: [plan.md](plan.md). Desain: deck Pen HH 1–6. Rencana lama (T1
 
 ## Fase 3
 - [x] T9. Dokumen (case1-receiving, pertanyaan-mentor). Komentar issue #27–#30, #50, #69: draf di [draft-komentar-issue.md](draft-komentar-issue.md), diposting setelah review
+
+## Fase 4: Jadwal berangkat bebas antre bay (saran mentor: truk yang belum berangkat boleh dimundurkan)
+- [x] B1. Pengoptimal geser mundur (service murni) + kolom jadwal berangkat awal (migrasi)
+- [x] B2. API usulan (`GET /api/truck-schedule/bay-plan`) + terapkan (`POST …/apply`, hanya mundur, truk belum berangkat)
+- [x] B3. UI Jadwal truk: tanda antre bay per truk, dialog usulan setelah upload & per minggu, tanda "digeser"
+- [x] B4. Dokumen case1-receiving (cara kerja + bukti)

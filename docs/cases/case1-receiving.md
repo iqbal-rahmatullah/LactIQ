@@ -75,6 +75,35 @@ Contoh FARM-01:
 | Jauh lebih awal (mis. 60 menit) | susu siap lebih cepat | **maju**, hanya kalau ada order yang sedang menunggu susu truk ini | ④ hari H |
 | Jauh lebih lambat (mis. 60 menit) | lewat 30 menit dari perkiraan → tanda 🔴 Terlambat | **mundur**, kalau susunya kurang saat order mulai | ④ hari H |
 
+#### Atur jam berangkat supaya bay tidak bentrok
+
+**Dasar:** mentor: truk yang **belum berangkat** boleh dimundurkan jam berangkatnya supaya antrean bay teratur ("hulu teratur, hilir ikut teratur"). Keputusan pemilik: yang dihindari antre truk di pabrik; sopir dianggap patuh; tidak ada batas mundur (PPIC bisa mengubah).
+
+**Masalahnya di riwayat Mei–Okt:** antre bay rata-rata 22 menit, 29% truk antre > 30 menit. Penyebabnya jadwal bergelombang: ±20 truk ber-ETA 06.00–08.00, padahal 4 bay hanya menerima ±1 truk tiap 13 menit (tiap truk memakai bay ±52 menit). Rata-rata bay hanya terpakai 45%, jadi masalahnya penumpukan, bukan kurang bay.
+
+**Cara kerja** (`backend/app/services/bay_plan.py`):
+
+1. Perkiraan tiap truk memakai mesin yang sama dengan halaman Jadwal truk (ML per tahap + simulasi antrean, mode rencana).
+2. Truk yang diperkirakan antre bay ≥ 1 menit dimundurkan sebesar antre bay + antre timbangan/titik sampel, supaya lolos lab tepat saat bay kosong.
+3. Dihitung ulang sampai tidak ada yang antre. Urutan masuk bay tetap (lolos lab duluan masuk duluan), jadi geser ini yang terkecil dan jam masuk bay serta susu siap praktis tidak berubah.
+4. Truk yang sudah berangkat atau tidak datang tidak digeser.
+
+**Di aplikasi (Jadwal truk):**
+- Setelah upload, kalau ada yang bentrok, usulan untuk seluruh rentang file langsung tampil. Setiap minggu juga punya banner antre bay dan tombol **Atur jam berangkat**.
+- PPIC boleh menghapus centang atau mengubah jam per truk, lalu **Terapkan**. Jam berangkat dan ETA surat jalan bergeser bersama.
+- Kartu truk menampilkan "Berangkat 04.06 (mundur 23 mnt)" dan "Antre bay ≈ X mnt".
+- Jam hanya boleh mundur dari jadwal awal. Mengembalikan ke jadwal awal = batal geser.
+- API: `GET /api/truck-schedule/bay-plan?mulai&sampai[&sekarang]` (usulan, belum mengubah apa pun) dan `POST /api/truck-schedule/bay-plan/apply`.
+
+**Hasil (model ML asli, mode rencana):**
+
+| File | Truk | Antre bay sekarang | Sesudah usulan | Truk dimundurkan | Mundur (median · p90 · maks) | Susu siap |
+|---|---|---|---|---|---|---|
+| `jadwal_truk_november.xlsx` | 960 | 0 truk | 0 | 0 | — | tetap |
+| `jadwal_truk_november_padat.xlsx` | 1.491 | 847 truk · 777 jam | 0 | 848 | 56 · 119 · 215 mnt | rata-rata +1,6 mnt |
+
+**Batas yang perlu diketahui:** di riwayat, jam berangkat asli meleset −15 sampai +100 menit dari rencana. Cek cepat pada Mei–Okt (tiap truk tetap memakai telat dan lama tahap aslinya): antre bay turun dari 22 ke 6 menit, tetapi susu siap rata-rata +19 menit karena bay kadang menunggu truk. Ini harga yang dipilih (antre di pabrik lebih dihindari). Saat hari H, usulan bisa dihitung ulang; truk yang sudah berangkat tidak ikut digeser.
+
 ### ② H-3: upload plan produksi 1 minggu + cek susu cukup
 
 **Langkahnya:**

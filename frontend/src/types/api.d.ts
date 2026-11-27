@@ -44,6 +44,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/truck-schedule/bay-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bay Plan
+         * @description Usulan jam berangkat baru supaya tidak ada truk yang antre bay.
+         *
+         *     Hanya truk yang belum berangkat (dan jadwal berangkatnya belum lewat `sekarang`) yang
+         *     dimundurkan. Jadwal belum berubah sampai PPIC menerapkan usulan.
+         */
+        get: operations["get_bay_plan_api_truck_schedule_bay_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/truck-schedule/bay-plan/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Bay Plan
+         * @description Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur.
+         */
+        post: operations["apply_bay_plan_api_truck_schedule_bay_plan_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/truck-trips": {
         parameters: {
             query?: never;
@@ -498,6 +541,94 @@ export interface components {
             pack_size_codes?: string[] | null;
             /** Max Parallel Transfers */
             max_parallel_transfers?: number | null;
+        };
+        /** BayApplyIn */
+        BayApplyIn: {
+            /** Perubahan */
+            perubahan: components["schemas"]["BayShiftIn"][];
+        };
+        /** BayApplyResult */
+        BayApplyResult: {
+            /** Jumlah */
+            jumlah: number;
+        };
+        /** BayPlanOut */
+        BayPlanOut: {
+            /**
+             * Mulai
+             * Format: date
+             */
+            mulai: string;
+            /**
+             * Sampai
+             * Format: date
+             */
+            sampai: string;
+            /** Truk */
+            truk: number;
+            /** Bentrok */
+            bentrok: number;
+            /** Antre Mnt */
+            antre_mnt: number;
+            /** Sisa Bentrok */
+            sisa_bentrok: number;
+            /** Sisa Antre Mnt */
+            sisa_antre_mnt: number;
+            /** Susu Siap Geser Mnt */
+            susu_siap_geser_mnt: number;
+            /** Tidak Bisa Digeser */
+            tidak_bisa_digeser: string[];
+            /** Geser */
+            geser: components["schemas"]["BayShiftOut"][];
+        };
+        /** BayShiftIn */
+        BayShiftIn: {
+            /** Delivery Id */
+            delivery_id: string;
+            /**
+             * Planned Departure Time
+             * Format: date-time
+             */
+            planned_departure_time: string;
+        };
+        /**
+         * BayShiftOut
+         * @description Satu truk yang diusulkan berangkat lebih lambat supaya tidak antre bay.
+         */
+        BayShiftOut: {
+            /** Delivery Id */
+            delivery_id: string;
+            /** Farm Id */
+            farm_id: string;
+            /** Planned Volume L */
+            planned_volume_l: number;
+            /**
+             * Berangkat Lama
+             * Format: date-time
+             */
+            berangkat_lama: string;
+            /**
+             * Berangkat Baru
+             * Format: date-time
+             */
+            berangkat_baru: string;
+            /** Geser Mnt */
+            geser_mnt: number;
+            /**
+             * Eta Baru
+             * Format: date-time
+             */
+            eta_baru: string;
+            /** Antre Lama Mnt */
+            antre_lama_mnt: number;
+            /** Bay Id */
+            bay_id: string | null;
+            /** Masuk Bay */
+            masuk_bay: string | null;
+            /** Susu Siap Lama */
+            susu_siap_lama: string | null;
+            /** Susu Siap Baru */
+            susu_siap_baru: string | null;
         };
         /** Body_import_truck_schedule_api_truck_schedule_import_post */
         Body_import_truck_schedule_api_truck_schedule_import_post: {
@@ -1163,6 +1294,8 @@ export interface components {
              * Format: date-time
              */
             planned_departure_time: string;
+            /** Berangkat Awal */
+            berangkat_awal: string | null;
             /** Planned Volume L */
             planned_volume_l: number;
             /**
@@ -1365,6 +1498,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportErrors"];
+                };
+            };
+        };
+    };
+    get_bay_plan_api_truck_schedule_bay_plan_get: {
+        parameters: {
+            query: {
+                mulai: string;
+                sampai: string;
+                sekarang?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BayPlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_bay_plan_api_truck_schedule_bay_plan_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BayApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BayApplyResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

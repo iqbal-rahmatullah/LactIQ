@@ -7,7 +7,16 @@ from fastapi import APIRouter, Depends, UploadFile
 from app.db.session import SessionDep
 from app.ml.predictor import Predictor
 from app.models.truck import TruckTrip
-from app.schemas.truck import ImportErrors, ImportResult, TripOut, TruckEventIn
+from app.schemas.truck import (
+    BayApplyIn,
+    BayApplyResult,
+    BayPlanOut,
+    ImportErrors,
+    ImportResult,
+    TripOut,
+    TruckEventIn,
+)
+from app.services.bay_plan import apply_shifts, bay_plan
 from app.services.receiving import get_history, get_predictor
 from app.services.timeutil import production_day, utc_to_wib, wib_to_utc
 from app.services.truck_import import read_rows, save_schedule
@@ -25,6 +34,30 @@ HistoryDep = Annotated[pd.DataFrame | None, Depends(get_history)]
 def import_truck_schedule(file: UploadFile, session: SessionDep) -> ImportResult:
     """Upload Excel jadwal truk sebulan (format file mitra). Satu baris salah → tidak disimpan."""
     return save_schedule(session, read_rows(file.file.read()))
+
+
+@router.get("/truck-schedule/bay-plan")
+def get_bay_plan(
+    session: SessionDep,
+    predictor: PredictorDep,
+    history: HistoryDep,
+    mulai: date,
+    sampai: date,
+    sekarang: datetime | None = None,
+) -> BayPlanOut:
+    """Usulan jam berangkat baru supaya tidak ada truk yang antre bay.
+
+    Hanya truk yang belum berangkat (dan jadwal berangkatnya belum lewat `sekarang`) yang
+    dimundurkan. Jadwal belum berubah sampai PPIC menerapkan usulan.
+    """
+    now = None if sekarang is None else wib_to_utc(sekarang)
+    return bay_plan(session, predictor, history, mulai, sampai, now)
+
+
+@router.post("/truck-schedule/bay-plan/apply")
+def apply_bay_plan(body: BayApplyIn, session: SessionDep) -> BayApplyResult:
+    """Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur."""
+    return BayApplyResult(jumlah=apply_shifts(session, body.perubahan))
 
 
 @router.get("/truck-trips")

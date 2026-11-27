@@ -67,6 +67,7 @@ class TripOut(BaseModel):
     farm_id: str
     origin: str
     planned_departure_time: datetime
+    berangkat_awal: datetime | None  # jam berangkat sebelum dimundurkan (None = tidak digeser)
     planned_volume_l: int
     eta_delivery_note: datetime
     status: TruckStatus
@@ -117,3 +118,46 @@ class TruckEventIn(BaseModel):
     bay_id: str | None = Field(default=None, pattern=r"^UB-0[1-4]$")
     gross_weight_kg: float | None = Field(default=None, gt=0)
     tare_weight_kg: float | None = Field(default=None, gt=0)
+
+
+class BayShiftOut(BaseModel):
+    """Satu truk yang diusulkan berangkat lebih lambat supaya tidak antre bay."""
+
+    delivery_id: str
+    farm_id: str
+    planned_volume_l: int
+    berangkat_lama: datetime
+    berangkat_baru: datetime
+    geser_mnt: int
+    eta_baru: datetime  # ETA surat jalan ikut bergeser
+    antre_lama_mnt: int  # perkiraan antre bay kalau tidak digeser
+    bay_id: str | None
+    masuk_bay: datetime | None
+    susu_siap_lama: datetime | None
+    susu_siap_baru: datetime | None
+
+
+class BayPlanOut(BaseModel):
+    mulai: date
+    sampai: date
+    truk: int
+    bentrok: int  # truk yang diperkirakan antre bay ≥ 1 menit
+    antre_mnt: int  # total antre bay (menit) jadwal sekarang
+    sisa_bentrok: int  # sesudah usulan diterapkan
+    sisa_antre_mnt: int
+    susu_siap_geser_mnt: float  # rata-rata perubahan jam susu siap (+ = lebih lambat)
+    tidak_bisa_digeser: list[str]  # truk yang tetap antre karena sudah berangkat
+    geser: list[BayShiftOut]
+
+
+class BayShiftIn(BaseModel):
+    delivery_id: str
+    planned_departure_time: datetime  # jam berangkat baru (tanpa zona = WIB)
+
+
+class BayApplyIn(BaseModel):
+    perubahan: list[BayShiftIn] = Field(min_length=1)
+
+
+class BayApplyResult(BaseModel):
+    jumlah: int

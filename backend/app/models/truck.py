@@ -27,6 +27,8 @@ class TruckTrip(Base):
     planned_volume_l: Mapped[int]
     eta_delivery_note: Mapped[datetime]
     origin: Mapped[str] = mapped_column(default="impor", server_default="impor")
+    # Jam berangkat sebelum dimundurkan supaya bay tidak bentrok (None = belum pernah digeser).
+    original_departure_time: Mapped[datetime | None]
 
     # Jam asli (dari tombol hari H)
     actual_departure_time: Mapped[datetime | None]

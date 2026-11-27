@@ -11,6 +11,7 @@ const trip = (p: Partial<Trip> = {}): Trip => ({
   farm_id: 'FARM-01',
   origin: 'impor',
   planned_departure_time: '2026-11-10T21:33:00Z',
+  berangkat_awal: null,
   planned_volume_l: 27405,
   eta_delivery_note: '2026-11-10T23:03:00Z',
   status: 'datang',

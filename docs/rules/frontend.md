@@ -88,6 +88,7 @@ npm run build
 ## Catatan fitur (Nov 2026)
 
 - **Loading bar** (`react-top-loading-bar`): `app/TopLoader.tsx` jalan saat pindah halaman dan selama halaman lazy dimuat; `Toaster` mengilatkan bar setiap ada toast (aksi). Jangan pasang bar manual di halaman.
+- **Jadwal truk › Atur jam berangkat**: usulan dari `GET /api/truck-schedule/bay-plan` (otomatis setelah upload kalau ada yang bentrok, atau tombol di banner minggu) tampil di `features/penerimaan/BayPlanDialog.tsx`; terapkan = `POST …/bay-plan/apply` lalu revalidate. Hitungan antre/geser per truk di `bayPlan.ts` (dites).
 - **Pengaturan → Aturan & batas**: nilai dari `GET /api/settings`, dimuat sekali oleh route induk (`app/settings.ts`). Komponen membaca lewat `useSettings(selector)` (contoh: `WaitBudget` membaca `tolerance_time_min`); simpan = `PUT /api/settings` lalu revalidate. Lama CIP dan batas simpan ada per mesin di master, bukan di sini.
 - **Template Excel**: file di `public/templates/` dibuat oleh `backend/scripts/make_excel_templates.py`. Ubah kolom di skrip, jalankan ulang, jangan edit .xlsx manual.
 - **Jadwal blok** (`features/rencana/BlokPage.tsx`): kampanye dari `GET /api/schedules`. Kanvas seret (`CampaignBoard.tsx`) hanya menggeser jam di jalurnya; setiap geser diperiksa `POST /api/schedules/check` (pemeriksa aturan backend) dan baru jadi usulan lewat `POST /api/schedules/draft`.

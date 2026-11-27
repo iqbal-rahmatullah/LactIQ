@@ -1,20 +1,18 @@
 import { useState } from 'react'
 import { useLoaderData, useRevalidator } from 'react-router'
-import { CalendarDays, ChevronLeft, ChevronRight, Milk, Navigation, TriangleAlert } from 'lucide-react'
-import { ButtonLink, Card, CardTitle, MachineImg, Pill } from '@/components/ui/primitives'
+import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Hourglass, Milk, Navigation, TriangleAlert } from 'lucide-react'
+import { Banner, Button, ButtonLink, Card, CardTitle, MachineImg, Pill } from '@/components/ui/primitives'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ExcelUpload } from '@/components/ExcelUpload'
 import { ImportErrors } from '@/components/ImportErrors'
-import { api, errorText, type RowError, type Trip } from '@/lib/api'
+import { api, errorText, type BayPlan, type RowError, type Trip } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { addDays, hariLabel, jamWib, num } from '@/lib/format'
 import { DEMO_DAY } from '@/mocks/plant'
 import { useToast } from '@/stores/toast'
+import { BayPlanDialog } from './BayPlanDialog'
+import { bayClash, bayWait, durasi, productionDay, shiftedBy } from './bayPlan'
 import type { WeekData } from './loaders'
-
-const isoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
-/** Hari produksi (mulai 06.00 WIB) dari ETA surat jalan, sama dengan backend. */
-const productionDay = (iso: string) => isoDay.format(new Date(new Date(iso).getTime() - 6 * 3_600_000))
 
 interface Upload {
   file: string
@@ -24,6 +22,8 @@ interface Upload {
 }
 
 function TripCard({ t }: { t: Trip }) {
+  const wait = bayWait(t)
+  const moved = shiftedBy(t)
   return (
     <div className="flex flex-col gap-1 rounded-2xl bg-white p-3 ring-1 ring-line">
       <span className="flex items-center gap-2">
@@ -33,6 +33,12 @@ function TripCard({ t }: { t: Trip }) {
       <span className="text-xs font-semibold text-muted">
         {t.delivery_id} · {t.farm_id} · {num(t.planned_volume_l)} L
       </span>
+      {moved !== null && (
+        <span className="inline-flex w-fit items-center gap-1 rounded-md bg-violet-soft px-1.5 py-0.5 text-[10px] font-bold text-violet">
+          <CalendarClock className="size-2.5" aria-hidden />
+          Berangkat {jamWib(t.planned_departure_time)} (mundur {durasi(moved)})
+        </span>
+      )}
       {t.tiba.jam && (
         <span className="inline-flex w-fit items-center gap-1 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand">
           <Navigation className="size-2.5" aria-hidden />
@@ -46,6 +52,12 @@ function TripCard({ t }: { t: Trip }) {
           Susu siap ≈ {jamWib(t.susu_siap.jam)}
         </span>
       )}
+      {wait !== null && wait >= 1 && (
+        <span className="inline-flex w-fit items-center gap-1 rounded-md bg-warn-soft px-1.5 py-0.5 text-[10px] font-bold text-warn">
+          <Hourglass className="size-2.5" aria-hidden />
+          Antre bay ≈ {durasi(wait)}
+        </span>
+      )}
     </div>
   )
 }
@@ -55,7 +67,20 @@ export function JadwalTrukPage() {
   const { revalidate } = useRevalidator()
   const push = useToast((s) => s.push)
   const [upload, setUpload] = useState<Upload | null>(null)
+  const [plan, setPlan] = useState<BayPlan | null>(null)
+  const [checking, setChecking] = useState(false)
   const days = Array.from({ length: 7 }, (_, i) => addDays(mulai, i))
+  const clash = bayClash(trips)
+
+  /** Usulan jam berangkat supaya bay tidak bentrok; `quiet` = jangan buka dialog kalau aman. */
+  async function checkBays(from: string, to: string, quiet = false) {
+    setChecking(true)
+    const res = await api.GET('/api/truck-schedule/bay-plan', { params: { query: { mulai: from, sampai: to } } }).catch(() => null)
+    setChecking(false)
+    if (!res?.data) return push(`Antre bay belum bisa dicek: ${errorText(res?.error)}`, 'danger')
+    if (quiet && !res.data.bentrok) return push(`Tidak ada truk yang antre bay (${num(res.data.truk)} truk dicek).`, 'ok')
+    setPlan(res.data)
+  }
 
   async function send(file: File) {
     const res = await api
@@ -78,6 +103,7 @@ export function JadwalTrukPage() {
       })
       push(`Jadwal truk tersimpan: ${num(d.jumlah)} truk. LactIQ menghitung perkiraan tiap truk.`, 'ok')
       revalidate()
+      await checkBays(d.hari_mulai, d.hari_selesai, true)
       return
     }
     const err = res?.error
@@ -106,11 +132,33 @@ export function JadwalTrukPage() {
           <p className="text-sm font-semibold">Jadwal belum bisa dimuat: {error}. Pastikan backend LactIQ berjalan.</p>
         </Card>
       )}
+      {trips.length > 0 &&
+        (clash.truk ? (
+          <Banner
+            tone="warn"
+            icon={Hourglass}
+            title={`${num(clash.truk)} truk diperkirakan antre bay minggu ini`}
+            actions={
+              <Button icon={CalendarClock} size="sm" disabled={checking} onClick={() => checkBays(days[0], days[6])}>
+                {checking ? 'Menghitung…' : 'Atur jam berangkat'}
+              </Button>
+            }
+          >
+            Total {durasi(clash.menit)} menunggu bay di pabrik. LactIQ bisa memundurkan jam berangkat truk yang belum berangkat supaya tiba tepat saat bay
+            kosong.
+          </Banner>
+        ) : (
+          <Banner tone="ok" icon={CircleCheck} title="Tidak ada truk yang antre bay minggu ini">
+            {clash.digeser
+              ? `${num(clash.digeser)} truk berangkat lebih lambat dari jadwal awal supaya bay tidak bentrok.`
+              : 'Setiap truk tiba saat bay kosong.'}
+          </Banner>
+        ))}
       <Card>
         <CardTitle
           icon={CalendarDays}
           title={`Minggu ${hariLabel(days[0])} – ${hariLabel(days[6])} Nov`}
-          sub="Jam SJ = ETA surat jalan. Biru = perkiraan tiba LactIQ (rentang 80%). Hijau = perkiraan susu siap dipakai."
+          sub="Jam SJ = ETA surat jalan. Biru = perkiraan tiba LactIQ (rentang 80%). Hijau = perkiraan susu siap dipakai. Kuning = perkiraan antre bay. Ungu = berangkat lebih lambat dari jadwal awal."
           right={
             <span className="flex flex-wrap gap-2">
               <ButtonLink to={`?mulai=${addDays(mulai, -7)}`} variant="secondary" size="sm" icon={ChevronLeft}>
@@ -137,6 +185,17 @@ export function JadwalTrukPage() {
           })}
         </div>
       </Card>
+      {plan && (
+        <BayPlanDialog
+          key={`${plan.mulai}-${plan.sampai}-${plan.antre_mnt}`}
+          plan={plan}
+          onClose={() => setPlan(null)}
+          onApplied={() => {
+            setPlan(null)
+            revalidate()
+          }}
+        />
+      )}
     </div>
   )
 }
