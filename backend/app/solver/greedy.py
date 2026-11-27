@@ -4,7 +4,9 @@ Dua cara:
 - rotasi (generate): jalur yang paling cepat bebas mengambil kampanye berikutnya, rasa bergiliran;
 - perbaikan (susun ulang, `Problem.campaign_plan` terisi): kampanye lama dipertahankan urutannya,
   tiap potongan dicoba di jam & filler lamanya dan hanya digeser kalau susu/mesin tidak cukup.
-Potongan ditaruh setelah susu cukup, thermizer & premix/mixing kosong, dan ada tangki simpan kosong.
+Potongan ditaruh setelah susu cukup, thermizer & premix/mixing kosong, dan ada tangki simpan kosong;
+tidak di aset yang sedang berhenti; kampanye ditutup kalau potongan berikutnya baru bisa mulai lebih
+dari `idle_max_min` setelah potongan sebelumnya selesai (aseptic tank kosong = wajib CIP).
 """
 
 import bisect
@@ -12,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from app.solver.data import Campaign, Chunk, Placed, Problem
-from app.solver.master import LINES, SFP_CIP_MIN, SFP_TANKS, STARTUP_MIN
+from app.solver.master import FILLER_LINE, LINES, SFP_CIP_MIN, SFP_TANKS, STARTUP_MIN
 from app.solver.timing import (
     blend_min,
     change_min,
@@ -55,6 +57,12 @@ class _Busy:
         return self.cum[j] - self.cum[i] == 0
 
 
+def _hit(intervals: list[tuple[int, int]], a: int, b: int) -> int | None:
+    """Akhir terjauh selang yang bertabrakan dengan [a, b), atau None."""
+    ends = [e for s, e in intervals if a < e and s < b]
+    return max(ends) if ends else None
+
+
 class _State:
     """Sumber daya bersama: susu, thermizer, premix/mixing, tangki simpan, filler, jalur."""
 
@@ -77,9 +85,35 @@ class _State:
             for f in line.fillers
         }
         self.line_free = {ln: max(self.t0, pb.line_free.get(ln, self.t0)) for ln in LINES}
+        self.last_on: dict[str, Placed] = {}  # potongan beku terakhir per filler
         for fx in pb.fixed:
             self._take(fx.chunk, fx.th_start, fx.th_end, fx.blend_start, fx.blend_end, fx.end)
             self.fl_free[fx.filler] = max(self.fl_free[fx.filler], fx.end)
+            cur = self.last_on.get(fx.filler)
+            if cur is None or fx.end > cur.end:
+                self.last_on[fx.filler] = fx
+        self.fl_blocks: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        self.line_blocks: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        for blk in pb.blocked:
+            if blk.end <= self.t0:
+                continue
+            if blk.resource in FILLER_LINE:
+                self.fl_blocks[blk.resource].append((blk.start, blk.end))
+            elif blk.resource in LINES:  # jalan lagi setelah CIP sterilizer & aseptic tank
+                cip = LINES[blk.resource].cip_min
+                self.line_blocks[blk.resource].append((blk.start, blk.end + cip))
+            elif blk.resource == "TH":
+                self.th.mark(blk.start, blk.end)
+            elif blk.resource.startswith("SFP-"):
+                for i in range(max(0, blk.start - self.t0), min(len(self.sfp), blk.end - self.t0)):
+                    self.sfp[i] += 1
+        for c in pb.chunks:  # produk sudah di tangki: thermizer/premix yang masih berjalan
+            if c.prep is not None and c.alt_of is None:
+                th_s, th_e, b_s, b_e = c.prep
+                if th_e > self.t0:
+                    self.th.mark(th_s, th_e)
+                if b_s is not None and b_e is not None and b_e > self.t0:
+                    self.bl.mark(b_s, b_e)
         self.refresh()
 
     def _take(self, c: Chunk, ts: int, te: int, bs: int | None, be: int | None, end: int) -> None:
@@ -91,6 +125,18 @@ class _State:
             self.bl.mark(bs, be)
         for i in range(max(0, ts - self.t0), min(len(self.sfp), end + SFP_CIP_MIN - self.t0)):
             self.sfp[i] += 1
+
+    def _take_prepped(self, c: Chunk, end: int) -> None:
+        assert c.prep is not None
+        for i in range(
+            max(0, c.prep[0] - self.t0), min(len(self.sfp), end + SFP_CIP_MIN - self.t0)
+        ):
+            self.sfp[i] += 1
+
+    def _sfp_room(self, th_start: int, end: int) -> bool:
+        """Tangki simpan potongan yang sudah terisi masih tercatat muat sampai kuras + CIP."""
+        lo, hi = max(0, th_start - self.t0), max(0, end + SFP_CIP_MIN - self.t0)
+        return max(self.sfp[lo:hi], default=0) < len(SFP_TANKS)
 
     def refresh(self) -> None:
         run = float("inf")
@@ -133,11 +179,21 @@ class _State:
         lb_line: int,
         not_before: dict[str, int],
         prefer: dict[str, str],
+        members: list[Placed] | None = None,
     ) -> tuple[list[Placed], list[Chunk], int | None, int]:
-        """Taruh potongan berurutan dalam satu kampanye → (tertaruh, sisa, mulai, akhir)."""
+        """Taruh potongan berurutan dalam satu kampanye → (tertaruh, sisa, mulai, akhir).
+
+        `members` = potongan beku kampanye yang diperpanjang (jeda ganti produk & jalur tidak
+        menganggur dihitung dari situ)."""
         p, h = self.p, self.h
         last: dict[str, Chunk] = {}
+        liquid = chunks[0].liquid if chunks else ""
+        for f in LINES[line].fillers:
+            lo = self.last_on.get(f)
+            if lo is not None and lo.chunk.liquid == liquid:
+                last[f] = lo.chunk
         local = {f: max(self.fl_free[f], lb_line) for f in LINES[line].fillers}
+        cover = max((fx.end for fx in members), default=None) if members else None
         placed: list[Placed] = []
         rest: list[Chunk] = []
         cend = 0
@@ -147,16 +203,43 @@ class _State:
                 continue
             order = sorted(c.fillers, key=lambda f: f != prefer.get(c.key, f))
             best: tuple[int, str, int, int, int | None] | None = None
+            limit = None if cover is None else cover + p.idle_max_min
             for f in order:
                 dur = filler_min(c, f, p)
                 base = local[f] + (change_min(last[f], c) if f in last else 0)
                 lb = max(base, (lb_line if cstart is None else cstart) + STARTUP_MIN)
                 lb = max(lb, not_before.get(c.key, lb))
-                need = thermizer_min(c) + blend_min(c, p) + p.lag_min
-                t = max(lb, self.first_milk(c.milk_l) + need)
+                deadline: int | None = None
+                if c.prep is not None:  # produk sudah di tangki: tanpa susu & thermizer
+                    th_s, th_e, b_s, b_e = c.prep
+                    t = max(lb, (b_e if b_e is not None else th_e) + p.lag_min)
+                    deadline = th_s + p.sfp_hold_min
+                else:
+                    need = thermizer_min(c) + blend_min(c, p) + p.lag_min
+                    t = max(lb, self.first_milk(c.milk_l) + need)
                 while t + dur <= h:
+                    if limit is not None and t > limit:
+                        break  # aseptic tank sudah kosong: kampanye ditutup
+                    if deadline is not None and t + dur > deadline:
+                        break
+                    jump = _hit(self.fl_blocks[f], t, t + dur)
+                    if jump is not None:  # filler berhenti
+                        t = jump
+                        continue
                     cs = cstart if cstart is not None else t - STARTUP_MIN
                     if t + dur - cs > p.max_campaign_min:
+                        break
+                    jump = _hit(self.line_blocks[line], cs, t + dur)
+                    if jump is not None:  # jalur berhenti
+                        if cstart is not None:
+                            break  # kampanye berjalan harus selesai sebelum jalur berhenti
+                        t = jump + STARTUP_MIN
+                        continue
+                    if c.prep is not None:
+                        if self._sfp_room(c.prep[0], t + dur) and (
+                            best is None or t + dur < best[0]
+                        ):
+                            best = (t + dur, f, t, c.prep[0], c.prep[2])
                         break
                     prep = self.find_prep(c, t, dur)
                     if prep is not None:
@@ -170,16 +253,22 @@ class _State:
                 rest.append(c)
                 continue
             end, f, t, ts, bs = best
-            tdur, bdur = thermizer_min(c), blend_min(c, p)
-            be = None if bs is None else bs + bdur
-            self._take(c, ts, ts + tdur, bs, be, end)
-            self.refresh()
+            if c.prep is not None:
+                self._take_prepped(c, end)
+                pl = Placed(c, f, t, end, c.prep[0], c.prep[1], c.prep[2], c.prep[3], -1)
+            else:
+                tdur, bdur = thermizer_min(c), blend_min(c, p)
+                be = None if bs is None else bs + bdur
+                self._take(c, ts, ts + tdur, bs, be, end)
+                self.refresh()
+                pl = Placed(c, f, t, end, ts, ts + tdur, bs, be, -1)
             local[f] = end
             last[f] = c
             if cstart is None:
                 cstart = t - STARTUP_MIN
             cend = max(cend, end)
-            placed.append(Placed(c, f, t, end, ts, ts + tdur, bs, be, -1))
+            cover = end if cover is None else max(cover, end)
+            placed.append(pl)
         for f in LINES[line].fillers:
             self.fl_free[f] = max(self.fl_free[f], local[f])
         return placed, rest, cstart, cend
@@ -266,16 +355,20 @@ def _repair(pb: Problem) -> GreedyResult:
             tasks.append((pb.horizon, g[0], g[1], extra, None))
     tasks.sort(key=lambda t: (t[0], t[1]))
     carry: dict[tuple[str, str], list[Chunk]] = defaultdict(list)
+    done: set[str] = set()  # kunci asal yang sudah tertaruh (asal atau alternatif jalurnya)
     for _, line, liquid, cs, fixed_id in tasks:
         g = (line, liquid)
-        chunks = carry.pop(g, []) + cs
+        chunks = [c for c in carry.pop(g, []) + cs if (c.alt_of or c.key) not in done]
+        if not chunks:
+            continue
         if fixed_id is not None and fixed_id in fixed_ids and latest_fixed.get(line) is not None:
             idx, fc = fixed_ids[fixed_id]
             if latest_fixed[line].id != fc.id:
                 carry[g] = chunks
                 continue
+            members = [fx for fx in pb.fixed if fx.campaign == fc.id]
             placed, rest, _, cend = st.campaign(
-                line, chunks, fc.start, fc.start, pb.old_start, pb.old_filler
+                line, chunks, fc.start, fc.start, pb.old_start, pb.old_filler, members
             )
             cend = max(cend, fc.end)
             res.campaigns[(line, liquid, idx)] = (fc.start, cend)
@@ -295,6 +388,24 @@ def _repair(pb: Problem) -> GreedyResult:
         for pl in placed:
             res.placed[pl.chunk.key] = pl
             res.slot[pl.chunk.key] = idx
+            done.add(pl.chunk.alt_of or pl.chunk.key)
         if rest:
             carry[g] = rest
+    for g, left in carry.items():  # sisa tanpa kampanye lama lagi: kampanye baru di belakang jalur
+        line, liquid = g
+        chunks = [c for c in left if (c.alt_of or c.key) not in done]
+        while chunks and used[g] < slots.get(g, 0):
+            idx = len(fixed[g]) + used[g]
+            placed, chunks, cstart, cend = st.campaign(
+                line, chunks, None, st.line_free[line], pb.old_start, pb.old_filler
+            )
+            if cstart is None:
+                break
+            used[g] += 1
+            res.campaigns[(line, liquid, idx)] = (cstart, cend)
+            st.line_free[line] = cend + LINES[line].cip_min
+            for pl in placed:
+                res.placed[pl.chunk.key] = pl
+                res.slot[pl.chunk.key] = idx
+                done.add(pl.chunk.alt_of or pl.chunk.key)
     return res

@@ -1,9 +1,11 @@
 """Model CP-SAT: potongan → filler + jam, dalam slot kampanye per (jalur, produk cair).
 
-Aturan keras: 1 filler 1 potongan sekali waktu; urutan tetap dalam grup + ganti ukuran/market;
-kampanye ≤ batas jam, langkah awal filler, CIP sterilizer/aseptic tank di antara kampanye satu
-jalur; susu di tangki mentah ≥ 0; thermizer & premix/mixing satu antrean; ≤ 15 tangki simpan
-terpakai (termasuk CIP 80 mnt); batas diam tangki simpan.
+Aturan keras: 1 filler 1 potongan sekali waktu; urutan tetap dalam grup + ganti ukuran/market
+(juga dari potongan beku terakhir di filler itu); kampanye ≤ batas jam, langkah awal filler, CIP
+sterilizer/aseptic tank di antara kampanye satu jalur; jalur tidak menganggur > `idle_max_min` di
+dalam kampanye (aseptic tank kosong = wajib CIP); susu di tangki mentah ≥ 0; thermizer &
+premix/mixing satu antrean; ≤ 15 tangki simpan terpakai (termasuk CIP 80 mnt); batas diam tangki
+simpan; aset berhenti (downtime) tidak dipakai selama berhenti.
 
 Tahap 1: pack terbanyak (wajib bobot 2, boleh maju bobot 1).
 Tahap 2: pack dikunci; min kampanye (CIP) + SKU tersebar ke 2 filler + jam selesai (+ geser).
@@ -16,7 +18,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from app.solver.data import Campaign, Chunk, Placed, Problem
-from app.solver.master import LINES, SFP_CIP_MIN, SFP_TANKS, STARTUP_MIN
+from app.solver.master import FILLER_LINE, LINES, SFP_CIP_MIN, SFP_TANKS, STARTUP_MIN
 from app.solver.timing import blend_min, change_min, filler_min, groups_of, new_slots, thermizer_min
 
 W_SPREAD = 2_000
@@ -83,6 +85,20 @@ def build(pb: Problem, stage: int, lock: int | None = None) -> Vars:
             r_t.append(fx.th_start)
             r_d.append(-round(fx.chunk.milk_l))
             r_a.append(True)
+    for blk in pb.blocked:  # aset berhenti (jalur ada di _campaigns)
+        lo, hi = max(blk.start, t0), min(blk.end, h)
+        if hi <= lo:
+            continue
+        if blk.resource in FILLER_LINE:
+            fl_iv[blk.resource].append(m.new_fixed_size_interval_var(lo, hi - lo, ""))
+        elif blk.resource == "TH":
+            th_iv.append(m.new_fixed_size_interval_var(lo, hi - lo, ""))
+        elif blk.resource.startswith("SFP-"):
+            sfp_iv.append(m.new_fixed_size_interval_var(lo, hi - lo, ""))
+    last_fixed: dict[str, Placed] = {}  # ganti ukuran/market dari potongan beku terakhir
+    for fx in pb.fixed:
+        if fx.filler not in last_fixed or fx.end > last_fixed[fx.filler].end:
+            last_fixed[fx.filler] = fx
 
     for c in pb.chunks:
         k = c.key
@@ -98,9 +114,26 @@ def build(pb: Problem, stage: int, lock: int | None = None) -> Vars:
             free_from = pb.filler_free.get(f, t0)
             if free_from > t0:
                 m.add(s >= free_from).only_enforce_if(b)
+            lf = last_fixed.get(f)
+            if lf is not None and lf.chunk.liquid == c.liquid:
+                m.add(s >= lf.end + change_min(lf.chunk, c)).only_enforce_if(b)
             ons.append(b)
             v.on[(k, f)] = b
         m.add(sum(ons) == pres)
+        if c.prep is not None:  # produk sudah di tangki simpan: tanpa susu & thermizer lagi
+            th_s, th_e, b_s, b_e = c.prep
+            ready = (b_e if b_e is not None else th_e) + p.lag_min
+            m.add(s >= ready).only_enforce_if(pres)
+            m.add(e - th_s <= p.sfp_hold_min).only_enforce_if(pres)
+            size_ = m.new_int_var(0, h + SFP_CIP_MIN - th_s, "")
+            sfp_iv.append(m.new_optional_interval_var(th_s, size_, e + SFP_CIP_MIN, pres, ""))
+            if c.alt_of is None and th_e > t0:  # alternatif jalur: selang yang sama, sekali saja
+                th_iv.append(m.new_fixed_size_interval_var(th_s, th_e - th_s, ""))
+            if c.alt_of is None and b_s is not None and b_e is not None and b_e > t0:
+                bl_iv.append(m.new_fixed_size_interval_var(b_s, b_e - b_s, ""))
+            v.pres[k], v.start[k], v.end[k] = pres, s, e
+            v.ts[k] = m.new_constant(th_s)
+            continue
         tdur, bdur = thermizer_min(c), blend_min(c, p)
         ts = m.new_int_var(t0, h, f"ts[{k}]")
         th_iv.append(m.new_optional_fixed_size_interval_var(ts, tdur, pres, ""))
@@ -120,6 +153,10 @@ def build(pb: Problem, stage: int, lock: int | None = None) -> Vars:
         r_a.append(pres)
         v.pres[k], v.start[k], v.end[k], v.ts[k] = pres, s, e, ts
 
+    keys = {c.key for c in pb.chunks}
+    for c in pb.chunks:  # alternatif jalur: paling banyak satu dari asal & alternatifnya
+        if c.alt_of is not None and c.alt_of in keys:
+            m.add(v.pres[c.key] + v.pres[c.alt_of] <= 1)
     for ivs in fl_iv.values():
         m.add_no_overlap(ivs)
     m.add_no_overlap(th_iv)
@@ -221,6 +258,7 @@ def _campaigns(pb: Problem, v: Vars) -> None:
                     m.add(v.start[b.key] >= v.end[a.key] + change_min(a, b)).only_enforce_if(
                         [v.on[(a.key, f)], v.on[(b.key, f)]]
                     )
+        _no_idle(pb, v, cs, slots)
         for sl in slots:
             size = m.new_int_var(0, h + cip, "")
             if sl.fixed_id is None:
@@ -235,8 +273,54 @@ def _campaigns(pb: Problem, v: Vars) -> None:
             line_iv[fc.line].append(
                 m.new_fixed_size_interval_var(fc.start, fc.cip_end - fc.start, "")
             )
+    for blk in pb.blocked:  # jalur berhenti: jalan lagi setelah CIP sterilizer & aseptic tank
+        if blk.resource in LINES and blk.end > t0:
+            bs_ = max(blk.start, t0)
+            be_ = blk.end + LINES[blk.resource].cip_min
+            line_iv[blk.resource].append(m.new_fixed_size_interval_var(bs_, be_ - bs_, ""))
     for ivs in line_iv.values():
         m.add_no_overlap(ivs)
+
+
+def _no_idle(pb: Problem, v: Vars, cs: list[Chunk], slots: list[Slot]) -> None:
+    """Aseptic tank tidak boleh kosong di tengah kampanye (CIP_EMPTY): tiap potongan (urutan tetap)
+    mulai paling lambat `idle_max_min` setelah semua potongan sebelumnya di kampanye yang sama
+    selesai. Rantai per grup: slot (+1, 0 = belum ada) & akhir terjauh potongan yang ada."""
+    m, h, gap = v.model, pb.horizon, pb.params.idle_max_min
+    init_slot, init_max = 0, 0
+    fixed_slots = [sl for sl in slots if sl.fixed_id is not None]
+    if fixed_slots:  # kampanye beku terakhir grup ini boleh diperpanjang
+        last = fixed_slots[-1]
+        ends = [fx.end for fx in pb.fixed if fx.campaign == last.fixed_id]
+        if ends:
+            init_slot, init_max = last.idx + 1, max(ends)
+    top = max(h, init_max)
+    n = len(slots)
+    prev_slot: Any = m.new_constant(init_slot)
+    prev_max: Any = m.new_constant(init_max)
+    for c in cs:
+        k, pres = c.key, v.pres[c.key]
+        z = m.new_int_var(0, n, "")
+        m.add(z == sum((sl.idx + 1) * v.asg[(k, sl.idx)] for sl in slots))
+        eq = m.new_bool_var("")
+        m.add(z == prev_slot).only_enforce_if(eq)
+        m.add(z != prev_slot).only_enforce_if(eq.Not())
+        same = m.new_bool_var("")
+        m.add_bool_and([eq, pres]).only_enforce_if(same)
+        m.add_bool_or([eq.Not(), pres.Not()]).only_enforce_if(same.Not())
+        m.add(v.start[k] <= prev_max + gap).only_enforce_if(same)
+        y = m.new_int_var(0, top, "")
+        m.add(y == prev_max).only_enforce_if(same)
+        m.add(y == 0).only_enforce_if(same.Not())
+        mx = m.new_int_var(0, top, "")
+        m.add_max_equality(mx, [v.end[k], y])
+        new_max = m.new_int_var(0, top, "")
+        m.add(new_max == mx).only_enforce_if(pres)
+        m.add(new_max == prev_max).only_enforce_if(pres.Not())
+        new_slot = m.new_int_var(0, n, "")
+        m.add(new_slot == z).only_enforce_if(pres)
+        m.add(new_slot == prev_slot).only_enforce_if(pres.Not())
+        prev_slot, prev_max = new_slot, new_max
 
 
 def fix_to(v: Vars, pb: Problem, placed: dict[str, Placed], slot: dict[str, int]) -> None:
@@ -270,22 +354,16 @@ def extract(pb: Problem, v: Vars, sv: Any) -> tuple[list[Placed], list[Campaign]
             continue
         f = next(f for f in c.fillers if sv.boolean_value(v.on[(c.key, f)]))
         s = sv.value(v.start[c.key])
-        ts = sv.value(v.ts[c.key])
-        bs = sv.value(v.bs[c.key]) if c.key in v.bs else None
-        bdur = blend_min(c, p)
+        if c.prep is not None:
+            ts, te, bs, be = c.prep
+        else:
+            ts = sv.value(v.ts[c.key])
+            te = ts + thermizer_min(c)
+            bs = sv.value(v.bs[c.key]) if c.key in v.bs else None
+            be = None if bs is None else bs + blend_min(c, p)
         idx = next(sl.idx for sl in v.slots[c.group] if sv.boolean_value(v.asg[(c.key, sl.idx)]))
         members[(c.line, c.liquid, idx)].append(
-            Placed(
-                c,
-                f,
-                s,
-                s + filler_min(c, f, p),
-                ts,
-                ts + thermizer_min(c),
-                bs,
-                None if bs is None else bs + bdur,
-                -1,
-            )
+            Placed(c, f, s, s + filler_min(c, f, p), ts, te, bs, be, -1)
         )
     return assemble(pb, members, fixed_id_of)
 

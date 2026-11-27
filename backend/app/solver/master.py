@@ -105,7 +105,8 @@ SFP_TANKS: tuple[SfpTank, ...] = tuple(
     for i, cap in zip(range(1, 16), [30_000, 35_000, 40_000, 45_000, 50_000] * 3, strict=True)
 )
 
-THERMIZER_LPH = 25_000 + 33_000  # TH-01 + TH-02
+THERMIZERS: dict[str, int] = {"TH-01": 25_000, "TH-02": 33_000}
+THERMIZER_LPH = sum(THERMIZERS.values())  # dimodelkan satu antrean
 # Produk berperisa lewat premix → mixing. Master: PREMIX-01 12.000 L/jam + cream CRT 2 × 6.000.
 # Default 24.000 L/jam: cocok dengan riwayat (±3,3 jt L berperisa/minggu); 12.000 tidak cocok.
 BLEND_LPH = 12_000 + 2 * 6_000
@@ -137,3 +138,75 @@ def eligible_fillers(sku_id: str) -> tuple[str, ...]:
     if size not in LIQUID_SIZES.get(liquid, ()):
         return ()
     return tuple(f for f in FILLER_SPEED if liquid in FILLER_LIQUIDS[f] and size in FILLER_SIZES[f])
+
+
+# ---- Downtime -------------------------------------------------------------------------------
+
+# Riwayat kerusakan (file 01 & 02, aktivitas "Downtime - Equipment Fault", kolom downtime_type):
+# jenis aset → penyebab → (median, p75, jumlah kejadian), menit. "Downtime - Machine Stop" ±11 mnt
+# tidak dipakai: itu langkah awal filler yang sudah dimodelkan (STARTUP_MIN).
+DOWNTIME_HISTORY: dict[str, dict[str, tuple[int, int, int]]] = {
+    "Filler": {
+        "Conveyor macet / kemasan numpuk": (48, 78, 104),
+        "Sealing bermasalah": (50, 82, 81),
+        "Cardboard packer macet": (55, 82, 68),
+        "Paper nyangkut / mark meleset": (46, 60, 49),
+        "Robot nyangkut / posisi nggak pas": (55, 65, 41),
+        "Sensor filling error": (60, 92, 35),
+        "Suhu filling nggak masuk setpoint": (37, 56, 5),
+    },
+    "Sterilizer": {"Sterilizer stop, instrumen / utilitas": (54, 76, 207)},
+    "Thermizer": {"Mesin proses stop": (52, 71, 92)},
+    "Aseptic Tank": {"Valve / level tank bermasalah": (28, 42, 61)},
+    "SFP Storage Tank": {"Valve / level tank bermasalah": (29, 44, 179)},
+    "Pipa": {},
+}
+DOWNTIME_DEFAULT_MIN = 60  # penyebab tanpa riwayat
+
+# Pipa (asset_connections.csv) → aset di hilirnya yang ikut berhenti. Pipa receiving, tangki
+# mentah → thermizer (ada jalur lain), cream, dan premix di luar jadwal produksi.
+PIPE_TARGET: dict[str, str] = {
+    **{f"CON-{12 + i:03d}": f"AT-{i + 1:02d}" for i in range(5)},  # ST → AT
+    **{f"CON-{17 + i:03d}": f"FL-{i + 1:02d}" for i in range(10)},  # AT → filler
+    "GCON-038": "TH-01",
+    "GCON-039": "TH-02",
+    "GCON-040": "TH",  # header thermizer → tangki simpan (dianggap seluruh thermizer)
+    # tiap tangki simpan: masuk dari thermizer, keluar ke sterilizer, masuk dari mixing
+    **{f"GCON-{48 + 3 * i + j:03d}": f"SFP-{i + 1:02d}" for i in range(15) for j in range(3)},
+    **{f"GCON-{104 + i:03d}": f"ST-{i + 1:02d}" for i in range(5)},  # header → sterilizer
+    **{f"GCON-{109 + i:03d}": f"FL-{i + 1:02d}" for i in range(10)},  # filler → gudang
+}
+
+
+def asset_type(asset: str) -> str:
+    """Jenis aset untuk tabel riwayat kerusakan."""
+    if asset in PIPE_TARGET:
+        return "Pipa"
+    if asset in FILLER_LINE:
+        return "Filler"
+    if any(asset == line.sterilizer for line in LINES.values()):
+        return "Sterilizer"
+    if any(asset == line.aseptic_tank for line in LINES.values()):
+        return "Aseptic Tank"
+    if asset in THERMIZERS:
+        return "Thermizer"
+    if any(asset == t.id for t in SFP_TANKS):
+        return "SFP Storage Tank"
+    raise ValueError(f"aset {asset} tidak dikenal penjadwal")
+
+
+def block_resource(asset: str) -> tuple[str, float]:
+    """Aset/pipa berhenti → (sumber daya solver, porsi kapasitas yang hilang)."""
+    target = PIPE_TARGET.get(asset, asset)
+    if target == "TH":
+        return "TH", 1.0
+    if target in THERMIZERS:
+        return "TH", THERMIZERS[target] / THERMIZER_LPH
+    if target in FILLER_LINE:
+        return target, 1.0
+    for line in LINES.values():
+        if target in (line.sterilizer, line.aseptic_tank):
+            return line.id, 1.0
+    if any(target == t.id for t in SFP_TANKS):
+        return target, 1.0
+    raise ValueError(f"aset {asset} tidak dikenal penjadwal")

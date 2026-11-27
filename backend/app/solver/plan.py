@@ -8,9 +8,26 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-from app.solver.data import Campaign, Chunk, Demand, Params, Placed, Problem, Solution, Supply
+from app.solver.data import (
+    Block,
+    Campaign,
+    Chunk,
+    Demand,
+    Params,
+    Placed,
+    Problem,
+    Solution,
+    Supply,
+)
 from app.solver.engine import solve, solve_greedy
-from app.solver.master import FILLER_SPEED, LINES, SFP_CIP_MIN
+from app.solver.master import (
+    FILLER_LINE,
+    FILLER_SPEED,
+    LINES,
+    SFP_CIP_MIN,
+    SFP_TANKS,
+    eligible_fillers,
+)
 from app.solver.metrics import milk_low_from
 from app.solver.split import make_chunks
 from app.solver.timing import groups_of
@@ -76,9 +93,14 @@ def plan_block2(
     block1_campaigns: list[Campaign],
     old: tuple[list[Placed], list[Campaign]] | None = None,
     solver: Callable[[Problem], Solution] | None = None,
+    blocks: list[Block] | None = None,
 ) -> Solution:
     """Blok 2 = sisa target setelah blok 1. `old` (saat usulan) = rencana blok 2 lama: jadwal
-    awal mengikuti kampanye lamanya dan jam lama dijaga lewat penalti geser."""
+    awal mengikuti kampanye lamanya dan jam lama dijaga lewat penalti geser.
+
+    Pengaman: kalau blok 1 berubah, mengikuti rencana lama bisa jauh lebih buruk (evaluasi
+    downtime: −182 rb pack). Blok 2 masih rencana (disusun ulang Selasa), jadi jadwal awal dari
+    nol (±1 dtk) ikut dihitung dan yang pack-nya lebih banyak dipakai."""
     done = _packs(block1)
     rest = [Demand(d.sku_id, d.packs - done.get(d.sku_id, 0)) for d in demands]
     rest = [d for d in rest if d.packs > 0]
@@ -93,21 +115,35 @@ def plan_block2(
         make_chunks(rest, p.chunk_l, split_floor=False, prefix="B2:", max_min=p.chunk_max_min),
         {i.chunk.key for i in block1},
     )
-    pb = Problem(
-        chunks=chunks,
-        horizon=h,
-        t0=t0,
-        level0=level_after(stock, supply, block1, t0),
-        supply=[s for s in supply if t0 <= s.at_min < h],
-        params=p,
-        fixed=crossing,
-        line_free=line_free,
-        filler_free=filler_free,
-    )
+
+    def problem() -> Problem:
+        return Problem(
+            chunks=list(chunks),
+            horizon=h,
+            t0=t0,
+            level0=level_after(stock, supply, block1, t0),
+            supply=[s for s in supply if t0 <= s.at_min < h],
+            params=p,
+            fixed=crossing,
+            line_free=dict(line_free),
+            filler_free=dict(filler_free),
+            blocked=list(blocks or []),
+        )
+
+    pb = problem()
     if old is not None:
         _follow(pb, old[0], old[1], frozen_ids=set())
         pb.params = replace(p, dev_weight=50, campaign_weight=20_000)
     sol = (solver or solve)(pb)
+    if old is not None:
+        fresh = solve_greedy(problem())
+        if sum(i.chunk.packs for i in fresh.items) > sum(i.chunk.packs for i in sol.items):
+            fresh.stats["pengaman"] = {
+                "dipakai": "blok 2 dari nol (lebih banyak pack)",
+                "ikut_rencana_lama_pack": sum(i.chunk.packs for i in sol.items),
+                "ikut_rencana_lama": sol.stats,
+            }
+            sol = fresh
     keys = {c.key for c in pb.chunks}
     fixed_ids = {id(i) for i in crossing}
     items = [i for i in sol.items if i.chunk.key in keys and id(i) not in fixed_ids]
@@ -123,17 +159,19 @@ def plan_week(
     stock: float,
     p: Params,
     locked_block1: tuple[list[Placed], list[Campaign]] | None = None,
+    blocks: list[Block] | None = None,
 ) -> WeekPlan:
     """Case 1. `locked_block1` diisi saat generate ulang Selasa (blok 1 sudah dikunci).
+    `blocks` = aset berhenti yang sudah diketahui (mis. perbaikan terjadwal).
 
     Pengaman: blok 1 dioptimasi tanpa melihat blok 2, jadi hasil seminggu bisa kalah dari jadwal
     awal saja (backtest Okt: 98,99% vs 100%). Jadwal awal 7 hari (±2 detik) ikut dihitung; yang
     pack-nya lebih banyak (lalu kampanye lebih sedikit) dipakai.
     """
-    wp = _plan_week(demands, supply, stock, p, locked_block1, None)
+    wp = _plan_week(demands, supply, stock, p, locked_block1, None, blocks)
     if locked_block1 is not None:  # hanya blok 2: solve() sudah menjamin ≥ jadwal awal
         return wp
-    gw = _plan_week(demands, supply, stock, p, None, solve_greedy)
+    gw = _plan_week(demands, supply, stock, p, None, solve_greedy, blocks)
     cpsat, plain = _score(wp), _score(gw)
     if plain > cpsat:
         gw.stats["pengaman"] = {
@@ -160,15 +198,37 @@ def keep_old(
     supply: list[Supply],
     now: int,
     raw_level: float,
+    blocks: list[Block] | None = None,
 ) -> bool:
-    """Usulan tidak boleh lebih buruk dari jadwal lama yang masih sah dengan data susu terbaru.
+    """Usulan tidak boleh lebih buruk dari jadwal lama yang masih sah dengan data terbaru.
 
-    Mis. truk lebih awal: jadwal lama tetap sah; kalau susunan baru (batas waktu solver) malah
-    lebih sedikit pack seminggu, jadwal lama yang dipertahankan.
+    Mis. truk lebih awal atau mesin jalan lagi lebih cepat: jadwal lama tetap sah; kalau susunan
+    baru (batas waktu solver) malah lebih sedikit pack seminggu, jadwal lama dipertahankan.
+    Jadwal lama tidak sah kalau susu jadi minus atau memakai aset yang sedang berhenti.
     """
     if raw_level < 0 or milk_low_from(old_items, supply, now, raw_level) < 0:
         return False
+    if _uses_stopped(old_items, blocks or [], now):
+        return False
     return sum(i.chunk.packs for i in new_items) < sum(i.chunk.packs for i in old_items)
+
+
+def _uses_stopped(items: list[Placed], blocks: list[Block], now: int) -> bool:
+    """Ada potongan (yang belum selesai) memakai aset saat aset itu berhenti."""
+    for b in blocks:
+        if b.end <= now:
+            continue
+        if b.resource in FILLER_LINE or b.resource in LINES:
+            line_stop = b.resource in LINES
+            fillers = LINES[b.resource].fillers if line_stop else (b.resource,)
+            restart = b.end + (LINES[b.resource].cip_min if line_stop else 0)
+            if any(i.filler in fillers and i.start < restart and b.start < i.end for i in items):
+                return True
+        elif b.resource == "TH" and any(
+            i.th_start < b.end and b.start < i.th_end and i.th_start >= b.start for i in items
+        ):
+            return True
+    return False
 
 
 def _plan_week(
@@ -178,6 +238,7 @@ def _plan_week(
     p: Params,
     locked_block1: tuple[list[Placed], list[Campaign]] | None,
     solver: Callable[[Problem], Solution] | None,
+    blocks: list[Block] | None = None,
 ) -> WeekPlan:
     stats: dict[str, object] = {}
     if locked_block1 is None:
@@ -193,6 +254,7 @@ def _plan_week(
             level0=stock,
             supply=[replace(s, at_min=max(0, s.at_min)) for s in supply if s.at_min < p.block1_min],
             params=p,
+            blocked=list(blocks or []),
         )
         sol1 = (solver or solve)(pb1)
         b1_items, b1_campaigns = sol1.items, sol1.campaigns
@@ -200,7 +262,9 @@ def _plan_week(
     else:
         b1_items, b1_campaigns = locked_block1
         stats["blok1"] = {"metode": "dikunci"}
-    sol2 = plan_block2(demands, supply, stock, p, b1_items, b1_campaigns, solver=solver)
+    sol2 = plan_block2(
+        demands, supply, stock, p, b1_items, b1_campaigns, solver=solver, blocks=blocks
+    )
     stats["blok2"] = sol2.stats
     campaigns: list[Campaign] = []
     remap: dict[tuple[int, int], int] = {}
@@ -235,6 +299,7 @@ def replan(
     caps: dict[str, int],
     p: Params,
     pull_candidates: int = 12,
+    blocks: list[Block] | None = None,
 ) -> tuple[Solution, list[Placed]]:
     """Case 2 & 3: susun ulang sisa blok berjalan dengan perubahan sekecil mungkin.
 
@@ -252,12 +317,19 @@ def replan(
     later = [i for i in current if block_of.get(i.chunk.key, 1) > block]
     frozen = [i for i in mine if i.start < now or i.th_start < now]
     free = sorted((i for i in mine if i not in frozen), key=lambda i: i.start)
+    released: list[Placed] = []
+    eff_blocks: list[Block] = []
+    if blocks:
+        frozen, released, eff_blocks, campaigns = apply_blocks(frozen, campaigns, blocks, now)
     room: dict[str, int] = defaultdict(int)
     for sku, cap in caps.items():
         room[sku] = cap
     for i in frozen:
         room[i.chunk.sku_id] -= i.chunk.packs
     chunks: list[Chunk] = []
+    for i in released:  # produk sudah di tangki simpan: selalu ikut dijadwalkan
+        chunks.append(prepped(i))
+        room[i.chunk.sku_id] -= i.chunk.packs
     for i in free:
         if room[i.chunk.sku_id] >= i.chunk.packs:
             chunks.append(i.chunk)
@@ -267,6 +339,8 @@ def replan(
         for i in sorted(later, key=lambda i: i.start)[:pull_candidates]:
             chunks.append(replace(i.chunk, kind="maju"))
             pulled.append(i)
+    old_at = {i.chunk.key: i.start for i in free + released}
+    chunks += line_alternatives(chunks, list(blocks or []), old_at)
     fixed_ids = {i.campaign for i in frozen}
     pb = Problem(
         chunks=_reorder(chunks),
@@ -280,13 +354,111 @@ def replan(
         line_free={ln: now for ln in LINES},
         filler_free={},
         soft_frozen={i.chunk.key for i in free if i.start < now + p.freeze_min},
+        blocked=eff_blocks,
     )
-    _follow(pb, free, campaigns, frozen_ids=fixed_ids)
+    _follow(pb, sorted(free + released, key=lambda i: i.start), campaigns, frozen_ids=fixed_ids)
     pb.params = replace(p, dev_weight=50, campaign_weight=20_000)
     sol = solve(pb)
     placed = {i.chunk.key for i in sol.items}
     untouched = [i for i in later if i.chunk.key not in placed]
     return sol, untouched
+
+
+ALT_WINDOW_MIN = 4 * 60  # potongan yang rencananya mulai sampai 4 jam setelah jalur jalan lagi
+
+
+def line_alternatives(
+    chunks: list[Chunk], blocks: list[Block], old_start: dict[str, int]
+) -> list[Chunk]:
+    """Jalur berhenti → potongan jalur itu yang terdampak diberi alternatif di jalur lain yang
+    boleh untuk SKU-nya (mis. ESL J1 → J2). Model memilih: tetap (mundur) atau pindah jalur."""
+    out: list[Chunk] = []
+    for blk in blocks:
+        if blk.resource not in LINES:
+            continue
+        restart = blk.end + LINES[blk.resource].cip_min
+        for c in chunks:
+            if c.line != blk.resource or c.alt_of is not None:
+                continue
+            if old_start.get(c.key, blk.start) >= restart + ALT_WINDOW_MIN:
+                continue
+            for line in LINES:
+                fillers = tuple(f for f in eligible_fillers(c.sku_id) if FILLER_LINE[f] == line)
+                if line != c.line and fillers:
+                    out.append(
+                        replace(c, key=f"{c.key}@{line}", line=line, fillers=fillers, alt_of=c.key)
+                    )
+    return out
+
+
+def prepped(i: Placed) -> Chunk:
+    """Potongan beku yang dilepas: produk sudah di tangki simpan. Susunya tetap tercatat terpakai
+    di jam thermizer aslinya (neraca susu), tetapi tidak ditarik lagi oleh model/jadwal awal."""
+    return replace(i.chunk, prep=(i.th_start, i.th_end, i.blend_start, i.blend_end))
+
+
+def apply_blocks(
+    frozen: list[Placed], campaigns: list[Campaign], blocks: list[Block], now: int
+) -> tuple[list[Placed], list[Placed], list[Block], list[Campaign]]:
+    """Downtime pada jadwal berjalan → (beku, dilepas, blok untuk model, kampanye).
+
+    - Potongan yang sedang jalan di aset yang berhenti **dijeda (mundur)**: selesai bertambah
+      selama berhenti (+ CIP kalau sterilizer/aseptic tank). Bloknya terserap potongan itu; filler
+      lain di jalur yang sama tetap tidak boleh mulai selama berhenti.
+    - Potongan beku yang belum mulai (tangki sudah terisi) di aset yang berhenti **dilepas**: boleh
+      pindah filler/jalur yang boleh untuk SKU-nya atau mundur, dalam batas diam tangki simpan.
+    - Thermizer: mulai berhenti setelah isian yang sedang berjalan selesai. Tangki simpan: mulai
+      saat jumlah tangki terisi memungkinkan (satu tangki keluar dari pemakaian).
+    """
+    items = list(frozen)
+    released: list[Placed] = []
+    out: list[Block] = []
+    camp = {c.id: c for c in campaigns}
+    for blk in sorted(blocks, key=lambda b: b.start):
+        if blk.end <= now:
+            continue
+        if blk.resource in FILLER_LINE or blk.resource in LINES:
+            line_stop = blk.resource in LINES
+            fillers = LINES[blk.resource].fillers if line_stop else (blk.resource,)
+            restart = blk.end + (LINES[blk.resource].cip_min if line_stop else 0)
+            paused: set[str] = set()
+            kept: list[Placed] = []
+            for i in items:
+                if i.filler not in fillers or i.end <= blk.start:
+                    kept.append(i)
+                elif i.start < blk.start:  # sedang jalan → dijeda
+                    kept.append(replace(i, end=i.end + restart - blk.start))
+                    paused.add(i.filler)
+                else:  # belum mulai saat berhenti → dilepas (kampanye lamanya ditutup)
+                    released.append(i)
+            items = kept
+            if not paused:
+                out.append(blk)
+            else:  # terserap; filler lain jalur ini menunggu sampai jalan lagi
+                for f in fillers:
+                    if f not in paused:
+                        out.append(Block(f, blk.start, restart, blk.asset))
+        elif blk.resource == "TH":
+            busy = [i.th_end for i in items + released if i.th_start <= blk.start < i.th_end]
+            start = max([blk.start, *busy])
+            if start < blk.end:
+                out.append(replace(blk, start=start))
+        elif blk.resource.startswith("SFP-"):
+            ends = sorted(i.end + SFP_CIP_MIN for i in items + released)
+            start = blk.start
+            # tangki terisi (beku) hanya berkurang setelah sekarang: cari saat ada yang kosong
+            while start < blk.end and sum(1 for e in ends if e > start) >= len(SFP_TANKS):
+                start = min(e for e in ends if e > start)
+            if start < blk.end:
+                out.append(replace(blk, start=start))
+    last_end: dict[int, int] = defaultdict(int)  # jam selesai kampanye beku = potongan bekunya
+    for i in items:
+        last_end[i.campaign] = max(last_end[i.campaign], i.end)
+    for cid, end in last_end.items():
+        c = camp[cid]
+        if end != c.end:
+            camp[cid] = replace(c, end=end, cip_end=end + (c.cip_end - c.end))
+    return items, released, out, [camp[c.id] for c in campaigns]
 
 
 def _follow(

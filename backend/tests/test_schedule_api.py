@@ -1,6 +1,7 @@
 """API jadwal produksi (case 1–3) dengan DB uji. Solver dibatasi 2 detik per tahap."""
 
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -112,10 +113,62 @@ def test_lab_gagal_lalu_usulan_susu_kurang(client: TestClient) -> None:
     assert r.status_code == 200, r.text
     kpi = r.json()["kpi_baru"]
     assert kpi["susu_terendah_dari_sekarang_l"] >= 0  # dari jam usulan, susu tidak pernah minus
-    assert "cek di lapangan" in r.json()["ringkasan"]  # kekurangan sebelum jam ini dilaporkan
+    # kekurangan yang sudah terjadi sebelum jam ini (kalau ada) dilaporkan untuk dicek di lapangan
+    warned = "cek di lapangan" in r.json()["ringkasan"]
+    assert warned == (kpi["susu_kurang_sebelum_sekarang_l"] > 0)
 
 
 def test_tanpa_jadwal_404(client: TestClient) -> None:
     setup(client, n_trucks=4, packs=10_000)
     assert client.get("/api/schedule/weeks/1").status_code == 404
     assert client.get("/api/schedule/weeks/1/milk-impact").status_code == 404
+
+
+def _utc(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _wib(dt: datetime) -> str:
+    return (dt + timedelta(hours=7)).replace(tzinfo=None).isoformat()
+
+
+def test_mesin_berhenti_usulan_lalu_jalan_lagi(client: TestClient) -> None:
+    setup(client, n_trucks=40, packs=60_000)
+    s = generate(client)
+    items = s["potongan"]
+    assert isinstance(items, list)
+    it = sorted((i for i in items if i["blok"] == 1), key=lambda i: i["mulai"])[3]
+    stop = _utc(it["mulai"]) + timedelta(minutes=10)  # filler ini sedang jalan
+    reasons = client.get("/api/schedule/downtime/reasons", params={"aset": it["filler"]}).json()
+    assert reasons["jenis"] == "Filler" and reasons["alasan"]
+    first = reasons["alasan"][0]
+    jam = {"sekarang": _wib(stop)}
+    body = {"aset": it["filler"], "alasan": first["alasan"], "mulai": _wib(stop)}
+    r = client.post("/api/schedule/weeks/1/downtime", json=body, params=jam)
+    assert r.status_code == 200, r.text
+    dt, usulan = r.json()["downtime"], r.json()["usulan"]
+    assert dt["sumber_perkiraan"].startswith("median")  # perkiraan selesai dari riwayat
+    assert _utc(dt["perkiraan_selesai"]) - stop == timedelta(minutes=first["median_menit"])
+    assert usulan is not None and usulan["alasan"] == "mesin_berhenti"
+    assert "dijeda" in {c["jenis"] for c in usulan["perubahan"]}
+
+    ok = client.post(f"/api/schedule/proposals/{usulan['run_id']}/approve")
+    assert ok.status_code == 200, ok.text
+    end = _utc(dt["perkiraan_selesai"])
+    for i in ok.json()["potongan"]:  # tidak ada potongan yang mulai di filler itu saat berhenti
+        assert not (i["filler"] == it["filler"] and stop <= _utc(i["mulai"]) < end)
+
+    back = stop + timedelta(minutes=15)  # jalan lagi jauh lebih cepat dari perkiraan
+    done = client.post(
+        f"/api/schedule/downtime/{dt['id']}/selesai",
+        json={"selesai": _wib(back)},
+        params={"sekarang": _wib(back)},
+    )
+    assert done.status_code == 200, done.text
+    assert done.json()["downtime"]["selesai"] is not None
+    assert done.json()["usulan"]["alasan"] == "mesin_jalan_lagi"
+    assert len(client.get("/api/schedule/weeks/1/downtime").json()) == 1
+    again = client.post(f"/api/schedule/downtime/{dt['id']}/selesai", json={})
+    assert again.status_code == 409
+    bad = client.post("/api/schedule/weeks/1/downtime", json={"aset": "XX-99", "alasan": "x"})
+    assert bad.status_code == 422

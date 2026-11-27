@@ -26,10 +26,14 @@ Dokumen rencana sebelum kode dibuat. Isinya: apa yang dibutuhkan CP-SAT untuk 3 
 5. Kejadian truk (telat, lab gagal, tidak datang, lebih awal) → alert + rekomendasi perubahan jadwal **di halaman truk**.
 6. Jadwal truk = input tetap; produksi yang menyesuaikan.
 
-**Menunggu keputusan owner**
+7. **Premix mengikuti riwayat** (bukan pembatas) — owner 28 Nov (jawaban 7b.2).
+8. **Satu kampanye boleh beberapa batch sampai 12 jam** selama aturan dataset tidak dilanggar — owner 28 Nov (jawaban 7b.1). Syarat tambahan dari `CIP_EMPTY`: aseptic tank tidak boleh kosong di tengah kampanye, jadi jalur tidak boleh menganggur > 60 mnt di dalam kampanye (lebih lama = kampanye baru + CIP).
+9. **Mesin/pipa berhenti (downtime)** ditangani: input aset + jam mulai + perkiraan selesai (median riwayat per penyebab) → usulan mundur / pindah mesin (bagian 5a).
 
-- 3/7 sebagai **lantai lunak** (tiap SKU diusahakan 3/7 di blok 1 dulu, baru sisa waktu diisi order yang dimajukan)? Tanpa ini, simulasi 7 hari menyisakan 3 SKU Stroberi tidak selesai.
-- Hasil mundur dari minggu lalu: (a) semua wajib blok 1, atau (b) ikut dibagi 3/7?
+**Dipakai di kode, menunggu konfirmasi owner**
+
+- 3/7 sebagai **lantai lunak** (tiap SKU diusahakan 3/7 di blok 1 dulu, baru sisa waktu diisi order yang dimajukan).
+- Hasil mundur dari minggu lalu: (a) semua wajib blok 1.
 
 ## 2. Input dan output (sama untuk 3 kasus)
 
@@ -144,6 +148,19 @@ Aturan susun ulang:
 
 **Yang harus dibuat:** `check_milk_impact(trip)` (cepat, tanpa solver) → kalau terdampak → `reschedule(reason)` → usulan.
 
+## 5a. Downtime — mesin/pipa berhenti
+
+**Pemicu:** PPIC menandai aset berhenti di peta aliran (filler, sterilizer, aseptic tank, thermizer, tangki simpan, atau pipa). Perkiraan selesai diisi otomatis dari **median riwayat per penyebab** (file 01 & 02, `Downtime - Equipment Fault`; mis. filler macet sensor 60 mnt, sterilizer 54 mnt) dan bisa dikoreksi.
+
+| Aset | Yang dilakukan engine |
+|---|---|
+| Filler | potongan yang sedang jalan **dijeda** (mundur); yang belum mulai **pindah ke filler pasangan** atau mundur |
+| Sterilizer / aseptic tank / pipa di antaranya | jalur berhenti + CIP sebelum jalan lagi; yang sedang jalan dijeda; yang belum mulai mundur atau **pindah jalur** yang boleh untuk SKU-nya (mis. ESL J1 → J2) |
+| Thermizer | kapasitas thermizer berkurang sesuai mesin yang berhenti |
+| Tangki simpan | satu tangki keluar dari pemakaian; produk yang sudah di dalamnya tetap |
+
+Hasilnya usulan biasa (setujui/tolak). Saat mesin jalan lagi, jam aslinya dicatat; beda ≥ 15 mnt dari perkiraan → usulan baru. Hasil uji: [case2-cpsat-evaluasi.md](case2-cpsat-evaluasi.md).
+
 ## 6. Model CP-SAT (ringkas)
 
 **Pilihan (variabel):** potongan masuk horizon atau tidak; filler mana; jam mulai; jam thermizer mengisi tangki simpan; potongan masuk kampanye ke berapa; urutan kampanye di tiap jalur.
@@ -157,7 +174,7 @@ Aturan susun ulang:
 | Premix & mixing (produk berperisa) | PREMIX-01 12.000 L/jam (1 tangki 10.000 L), MIX-01/02 20.000 L/jam, cream CRT 2 × 6.000 L/jam; produk berperisa lewat sini sebelum kembali ke tangki simpan | master + `RECIPE_ROUTE` (tafsiran volume: bagian 7b.2) |
 | Tangki simpan | 15 tangki, 1 potongan per tangki, diam ≤ 14–18 j, CIP 80 mnt setelah kosong | master + `cip_rules` |
 | Utilisasi | jam tersedia mesin × % utilisasi (cadangan kerusakan, default 100%) | brief, slide *Batasan* |
-| Kampanye | 1 produk cair, maks **X jam** (belum diketahui, lihat bagian 7), CIP 100/110 mnt di akhir | master + `cip_rules` |
+| Kampanye | 1 produk cair, maks **12 jam** (owner 28 Nov), jalur tidak menganggur > 60 mnt di dalamnya (aseptic tank tidak kosong), CIP 100/110 mnt di akhir | master + `cip_rules` + keputusan owner |
 | Pasangan filler | hanya produk cair sama (lewat kampanye) | `line_dedication` |
 | Filler | SKU yang boleh, kecepatan pack/jam, ganti ukuran 60 / market 15 mnt, langkah awal 11 mnt | master |
 | Urutan rasa | Full Cream → Cokelat/Stroberi tidak memicu CIP rasa (cukup ganti varian 45 mnt); Cokelat/Stroberi → Full Cream dan Cokelat ↔ Stroberi wajib CIP. Tetap kena CIP akhir run kalau kampanye berakhir | `cip_rules` (sudah jelas di dataset) |
@@ -196,8 +213,8 @@ Sumber: folder `dataset/Dataset/` (CSV master lengkap tanpa sensor + PDF brief *
 
 | # | Hal | Kenapa penting | Cara |
 |---|---|---|---|
-| 1 | **Apa itu satu "production run/campaign"?** Boleh beberapa batch (beberapa isi tangki simpan) dan beberapa SKU jalan terus tanpa CIP, selama aseptic tank tidak kosong? | dataset tidak memberi batas; riwayat selalu 1 batch per run (sterilizer maks **2,28 jam**, median 1,84, 3.680 kali). Penghematan CIP −50% di halaman H bergantung pada ini | tanya mentor |
-| 2 | **Volume apa yang lewat premix?** Seluruh produk berperisa, atau hanya bagian bahan (gula/kakao) yang dicampur di mixing? | rute & kapasitas jelas di master, tapi komposisinya tidak. Minggu 1 butuh **4.143.117 L produk berperisa**. Kalau seluruhnya lewat premix 12.000 L/jam → 345 jam (> 168 jam seminggu, mustahil). Kalau mixing diisi premix 12.000 + cream 12.000 L/jam → maks ±4,03 jt L/minggu (±97% terpakai). Di kedua tafsiran, **premix/mixing jadi pembatas utama produk berperisa**, lebih sempit dari thermizer | tanya mentor; sementara itu premix & mixing **wajib dimodelkan** sebagai sumber daya di CP-SAT |
+| 1 | **Apa itu satu "production run/campaign"?** Boleh beberapa batch (beberapa isi tangki simpan) dan beberapa SKU jalan terus tanpa CIP, selama aseptic tank tidak kosong? | dataset tidak memberi batas; riwayat selalu 1 batch per run (sterilizer maks **2,28 jam**, median 1,84, 3.680 kali). Penghematan CIP −50% di halaman H bergantung pada ini | **diputuskan owner 28 Nov**: boleh sampai 12 jam selama aturan tidak dilanggar (+ jalur tidak menganggur > 60 mnt) |
+| 2 | **Volume apa yang lewat premix?** Seluruh produk berperisa, atau hanya bagian bahan (gula/kakao) yang dicampur di mixing? | rute & kapasitas jelas di master, tapi komposisinya tidak. Minggu 1 butuh **4.143.117 L produk berperisa**. Kalau seluruhnya lewat premix 12.000 L/jam → 345 jam (> 168 jam seminggu, mustahil). Kalau mixing diisi premix 12.000 + cream 12.000 L/jam → maks ±4,03 jt L/minggu (±97% terpakai). Di kedua tafsiran, **premix/mixing jadi pembatas utama produk berperisa**, lebih sempit dari thermizer | **diputuskan owner 28 Nov**: ikut riwayat (premix bukan pembatas); parameter `blend_lph` tetap ada untuk uji kepekaan |
 | 3 | Label ganti produk tidak seragam | slide *Operational Constraint* menulis "size sama, flavour berbeda: Paper Change", padahal `changeover_rules.csv` menulis rasa berubah = Variant 45 mnt dan Paper = beda market. Di log: Skim → WC tercatat Paper, WC → WC beda market tercatat Variant | ikut `changeover_rules.csv` (paling rinci); catat sebagai anomali |
 | 4 | Parameter yang ditulis "X" / "perlu finalisasi" | isi & tarik tangki bersamaan (`SIMULTANEOUS`), jumlah transfer paralel lewat pipa induk (`HEADER_RESOURCE`), **minimum level aseptic tank** (slide, tidak ada di master), **% utilisasi** untuk kerusakan, **jadwal maintenance** (slide *Planned Maintenance*; tidak ada file jadwalnya) | asumsi tertulis yang bisa diubah di Pengaturan: boleh isi & tarik bersamaan; pipa induk tidak dibatasi; minimum level 0; utilisasi 100% (bisa diturunkan); maintenance diinput PPIC sebagai blokir aset |
 | 5 | **Jadwal riwayat lolos aturan model?** | kalau melanggar → aturan kita salah; kalau sangat longgar → ada aturan nyata yang belum dimodelkan | masukkan jadwal asli 25–31 Okt ke model sebagai jadwal tetap |

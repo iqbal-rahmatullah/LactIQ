@@ -391,6 +391,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/schedule/downtime/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downtime Reasons
+         * @description Alasan berhenti untuk aset ini + lama berhenti riwayat (acuan perkiraan selesai).
+         */
+        get: operations["downtime_reasons_api_schedule_downtime_reasons_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/weeks/{week}/downtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Downtime */
+        get: operations["list_downtime_api_schedule_weeks__week__downtime_get"];
+        put?: never;
+        /**
+         * Report Downtime
+         * @description Mesin/pipa berhenti → aset diblokir → usulan susun ulang (dijeda / pindah / mundur).
+         *
+         *     `mulai` & `perkiraan_selesai` dalam WIB; perkiraan kosong = median riwayat alasan itu.
+         */
+        post: operations["report_downtime_api_schedule_weeks__week__downtime_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/downtime/{downtime_id}/selesai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Downtime
+         * @description Mesin jalan lagi: jam asli dicatat; beda ≥ 15 mnt dari perkiraan → usulan baru.
+         */
+        post: operations["finish_downtime_api_schedule_downtime__downtime_id__selesai_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -445,7 +508,7 @@ export interface components {
              * Jenis
              * @enum {string}
              */
-            jenis: "geser" | "pindah_filler" | "dimajukan" | "ke_blok_berikutnya" | "dikurangi" | "belum_terjadwal";
+            jenis: "geser" | "dijeda" | "pindah_filler" | "pindah_jalur" | "dimajukan" | "ke_blok_berikutnya" | "dikurangi" | "belum_terjadwal";
             /** Blok */
             blok: number;
             /** Filler Lama */
@@ -470,6 +533,91 @@ export interface components {
             /** Truk Baru */
             truk_baru: string[];
             cek: components["schemas"]["MilkCheck"];
+        };
+        /** DowntimeDoneIn */
+        DowntimeDoneIn: {
+            /** Selesai */
+            selesai?: string | null;
+        };
+        /** DowntimeIn */
+        DowntimeIn: {
+            /** Aset */
+            aset: string;
+            /** Alasan */
+            alasan: string;
+            /** Mulai */
+            mulai?: string | null;
+            /** Perkiraan Selesai */
+            perkiraan_selesai?: string | null;
+            /**
+             * Catatan
+             * @default
+             */
+            catatan: string;
+        };
+        /** DowntimeOut */
+        DowntimeOut: {
+            /** Id */
+            id: number;
+            /** Minggu */
+            minggu: number;
+            /** Aset */
+            aset: string;
+            /** Jenis */
+            jenis: string;
+            /** Alasan */
+            alasan: string;
+            /**
+             * Mulai
+             * Format: date-time
+             */
+            mulai: string;
+            /**
+             * Perkiraan Selesai
+             * Format: date-time
+             */
+            perkiraan_selesai: string;
+            /** Selesai */
+            selesai: string | null;
+            /** Sumber Perkiraan */
+            sumber_perkiraan: string;
+            /** Catatan */
+            catatan: string;
+            /** Usulan Id */
+            usulan_id: number | null;
+        };
+        /** DowntimeReasonOut */
+        DowntimeReasonOut: {
+            /** Alasan */
+            alasan: string;
+            /** Median Menit */
+            median_menit: number;
+            /** P75 Menit */
+            p75_menit: number;
+            /** Kejadian */
+            kejadian: number;
+        };
+        /**
+         * DowntimeReasonsOut
+         * @description Pilihan alasan berhenti per aset + lama berhenti dari riwayat (acuan perkiraan selesai).
+         */
+        DowntimeReasonsOut: {
+            /** Aset */
+            aset: string;
+            /** Jenis */
+            jenis: string;
+            /** Alasan */
+            alasan: components["schemas"]["DowntimeReasonOut"][];
+            /** Default Menit */
+            default_menit: number;
+        };
+        /**
+         * DowntimeResult
+         * @description Downtime tersimpan + usulan susun ulang (None kalau belum ada jadwal / tidak perlu).
+         */
+        DowntimeResult: {
+            downtime: components["schemas"]["DowntimeOut"];
+            usulan: components["schemas"]["ProposalOut"] | null;
         };
         /** ExtraTruck */
         ExtraTruck: {
@@ -743,7 +891,7 @@ export interface components {
              * Alasan
              * @enum {string}
              */
-            alasan: "susu_kurang" | "susu_telat" | "susu_lebih_awal" | "manual";
+            alasan: "susu_kurang" | "susu_telat" | "susu_lebih_awal" | "mesin_berhenti" | "mesin_jalan_lagi" | "manual";
             /**
              * Catatan
              * @default
@@ -1697,6 +1845,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downtime_reasons_api_schedule_downtime_reasons_get: {
+        parameters: {
+            query: {
+                aset: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeReasonsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_downtime_api_schedule_weeks__week__downtime_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_downtime_api_schedule_weeks__week__downtime_post: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DowntimeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_downtime_api_schedule_downtime__downtime_id__selesai_post: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                downtime_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DowntimeDoneIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeResult"];
                 };
             };
             /** @description Validation Error */

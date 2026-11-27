@@ -27,7 +27,7 @@ Tanpa `models/` aplikasi tetap jalan dengan median farm. Tanpa `DATA_DIR`, fitur
 | `app/services/` | `receiving` (perkiraan), `truck_import`, `trucks` (tombol), `weekly` (cek susu), `schedule` (jadwal + usulan) | ada |
 | `research/` | riset ML vs median (`audit` → `run_stages` → `run_chain` → `run_live` → `report`), hasil di `../docs/research/ml-vs-median-receiving.md` | ada |
 | `scripts/` | template Excel, data sampel November (`make_truck_schedule_nov.py`, `..._padat.py`, `make_weekly_targets_nov.py`), `backtest_schedule.py` (backtest & evaluasi penjadwal) | ada |
-| `app/solver/` | CP-SAT murni (tanpa DB/FastAPI): `master` (angka mesin, sementara hard-code), `split` (pemecahan), `greedy` (jadwal awal), `model`/`engine` (tahap 1–2), `plan` (minggu & susun ulang), `impact`, `metrics`, `tanks`, `validate` (pemeriksa aturan independen untuk test & backtest) | ada |
+| `app/solver/` | CP-SAT murni (tanpa DB/FastAPI): `master` (angka mesin, sementara hard-code), `split` (pemecahan), `greedy` (jadwal awal), `model`/`engine` (tahap 1–2), `plan` (minggu & susun ulang), `impact`, `metrics`, `tanks`, `validate` (pemeriksa aturan independen untuk test & backtest); downtime: `Block`, `plan.apply_blocks`, `plan.line_alternatives` | ada |
 | `app/llm/` | klien Ollama + ringkasan usulan, fallback template | kosong |
 
 ## Urutan kerja berikutnya
@@ -47,8 +47,12 @@ Tanpa `models/` aplikasi tetap jalan dengan median farm. Tanpa `DATA_DIR`, fitur
 | `GET /api/schedule/weeks/{week}/milk-impact` | 3 | cek cepat setelah tombol truk: aman / mundur / maju |
 | `POST /api/schedule/weeks/{week}/proposals` `{alasan, catatan}` | 2, 3 | usulan susun ulang (freeze, penalti geser); di blok 1 rencana blok 2 ikut disesuaikan |
 | `POST /api/schedule/proposals/{id}/approve` · `/reject` | – | usulan jadi jadwal berlaku / ditolak |
+| `GET /api/schedule/downtime/reasons?aset=FL-05` | downtime | alasan berhenti per jenis aset + lama berhenti riwayat (median, p75) sebagai acuan perkiraan selesai |
+| `POST /api/schedule/weeks/{week}/downtime` `{aset, alasan, mulai?, perkiraan_selesai?}` | downtime | mesin/pipa berhenti → aset diblokir → usulan: potongan yang sedang jalan dijeda, yang belum mulai pindah filler/jalur atau mundur |
+| `POST /api/schedule/downtime/{id}/selesai` `{selesai?}` · `GET /weeks/{week}/downtime` | downtime | jalan lagi (beda ≥ 15 mnt dari perkiraan → usulan baru) · daftar downtime minggu itu |
 
 Lama solver per tahap = `SOLVER_MAX_SECONDS` (generate = 2 blok × [cek jadwal awal + tahap 1 + tahap 2]).
 Backtest: `PYTHONPATH=. .venv/Scripts/python scripts/backtest_schedule.py ../dataset out.json 30 [skenario,...]`
 (minggu 1 Nov + backtest 25–31 Okt vs log asli; tiap jadwal diperiksa `app/solver/validate.py`).
+Susun ulang (case 2/3): `scripts/eval_replan.py`; downtime (skenario + putar ulang kerusakan nyata 25–31 Okt): `scripts/eval_downtime.py`.
 Hasil & evaluasi: `../docs/cases/case2-cpsat-evaluasi.md`.

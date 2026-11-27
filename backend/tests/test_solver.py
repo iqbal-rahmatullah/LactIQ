@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from app.solver.data import Campaign, Params, Placed, Supply
+from app.solver.data import Block, Campaign, Params, Placed, Supply
 from app.solver.impact import milk_impact
 from app.solver.master import FILLER_LINE, LINES, SFP_CIP_MIN, SFP_TANKS, eligible_fillers
 from app.solver.metrics import kpis, milk_low_from
@@ -13,7 +13,7 @@ from app.solver.plan import WeekPlan, keep_old, level_after, plan_block2, plan_w
 from app.solver.split import floor_demands, line_shares, make_chunks
 from app.solver.tanks import _quick, assign_tanks
 from app.solver.timing import blend_min, filler_min, thermizer_min
-from app.solver.validate import RAW_TANK_L, physical_checks, tank_clashes, violations
+from app.solver.validate import RAW_TANK_L, _idle, physical_checks, tank_clashes, violations
 
 P = Params(stage_seconds=3, fix_seconds=3, workers=2, blend_lph=24_000)
 TARGETS = {
@@ -227,7 +227,7 @@ def test_tangki_simpan_dicari_ulang_kalau_cara_cepat_bentrok(week: WeekPlan) -> 
     items = [item("A1", "FC", 0, 1000), item("A2", "FC", 0, 1000), item("A3", "FC", 0, 100)]
     items += [item("K", "FC", 10, 1000)]
     items += [item(f"S{n}", "SK", 20, 1000) for n in range(11)] + [item("S12", "SK", 200, 1000)]
-    assert _quick(items)[1] > 0
+    assert _quick(items, [], {})[1] > 0
     assert tank_clashes(items) == 0
 
 
@@ -247,3 +247,50 @@ def test_minggu_tidak_kalah_dari_jadwal_awal(week: WeekPlan) -> None:
     assert isinstance(guard, dict)
     packs = sum(i.chunk.packs for i in week.items)
     assert packs >= guard.get("jadwal_awal_pack", 0)
+
+
+def test_filler_berhenti_potongan_dijeda_lainnya_tidak_mulai(week: WeekPlan) -> None:
+    """Downtime: potongan yang sedang jalan dijeda (mundur); filler itu tidak dipakai selama
+    berhenti; potongan lain pindah ke filler pasangan atau mundur."""
+    b1 = [i for i in week.items if week.block_of[i.chunk.key] == 1 and i.start > 120]
+    running = min(b1, key=lambda i: i.start)
+    now = running.start + 10
+    blocks = [Block(running.filler, now, now + 90, running.filler)]
+    level = level_after(STOCK, SUPPLY, week.items, now)
+    sol, _ = replan(
+        week.items, week.campaigns, week.block_of, now, level, SUPPLY, TARGETS, P, blocks=blocks
+    )
+    assert violations(sol.items, sol.campaigns, SUPPLY, STOCK, P, blocks=blocks) == []
+    paused = next(i for i in sol.items if i.chunk.key == running.chunk.key)
+    assert (paused.start, paused.end) == (running.start, running.end + 90)
+    assert not any(i.filler == running.filler and now <= i.start < now + 90 for i in sol.items)
+    assert not keep_old(week.items, sol.items, SUPPLY, now, level, blocks)  # jadwal lama tak sah
+
+
+def test_jalur_berhenti_lama_boleh_pindah_jalur(week: WeekPlan) -> None:
+    """Sterilizer berhenti lama: potongan ESL yang belum mulai boleh pindah ke jalur ESL lain."""
+    esl = sorted(
+        (i for i in week.items if i.chunk.line == "J1" and week.block_of[i.chunk.key] == 1),
+        key=lambda i: i.start,
+    )
+    now = max(0, esl[0].start - 5)
+    blocks = [Block("J1", now, now + 10 * 60, "ST-01")]
+    level = level_after(STOCK, SUPPLY, week.items, now)
+    sol, _ = replan(
+        week.items, week.campaigns, week.block_of, now, level, SUPPLY, TARGETS, P, blocks=blocks
+    )
+    assert violations(sol.items, sol.campaigns, SUPPLY, STOCK, P, blocks=blocks) == []
+    restart = now + 10 * 60 + LINES["J1"].cip_min
+    assert not any(i.chunk.line == "J1" and now <= i.start < restart for i in sol.items)
+    moved = [i for i in sol.items if i.chunk.alt_of is not None]
+    assert moved and all(i.chunk.line == "J2" for i in moved)
+    keys = [i.chunk.alt_of or i.chunk.key for i in sol.items]
+    assert len(keys) == len(set(keys))  # asal & alternatifnya tidak dijadwalkan dua-duanya
+
+
+def test_pemeriksa_jalur_menganggur_di_tengah_kampanye(week: WeekPlan) -> None:
+    a = week.items[0]
+    b = replace(a, chunk=replace(a.chunk, key="B"), start=a.end + 200, end=a.end + 260)
+    assert _idle([a, b], P)  # 200 mnt menganggur → aseptic tank kosong → wajib CIP
+    c = replace(b, start=a.end + 45, end=a.end + 100)
+    assert not _idle([a, c], P)

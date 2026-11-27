@@ -42,9 +42,10 @@ def groups_of(chunks: list[Chunk]) -> dict[tuple[str, str], list[Chunk]]:
 
 
 def new_slots(chunks: list[Chunk], p: Params) -> int:
-    """Jumlah slot kampanye baru untuk satu grup: cukup untuk menampung jam filler-nya."""
+    """Jumlah slot kampanye baru untuk satu grup: cukup untuk menampung jam filler-nya, + 2
+    cadangan karena kampanye ditutup lebih awal kalau jalur akan menganggur (tangki kosong)."""
     need = sum(c.packs / sum(FILLER_SPEED[f] for f in c.fillers) for c in chunks) * 60
-    return min(p.max_slots, max(1, math.ceil(need / (0.85 * p.max_campaign_min))))
+    return min(p.max_slots, max(1, math.ceil(need / (0.85 * p.max_campaign_min))) + 2)
 
 
 def queue_order(line: str, liquids: list[str], slots: dict[str, int]) -> list[tuple[str, int]]:

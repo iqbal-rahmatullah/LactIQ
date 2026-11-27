@@ -45,6 +45,13 @@ class Chunk:
     milk_l: float  # liter susu segar (rasa × 0,9)
     kind: Kind
     order: int  # urutan tetap di dalam grup (jalur, produk cair)
+    # Produk sudah di tangki simpan sebelum susun ulang (thermizer/premix selesai atau berjalan):
+    # (th_start, th_end, blend_start, blend_end) asli. Tanpa susu lagi; boleh pindah filler/jalur
+    # yang boleh untuk SKU-nya; wajib selesai dalam batas diam tangki simpan dari th_start.
+    prep: tuple[int, int, int | None, int | None] | None = None
+    # Alternatif jalur saat jalur asalnya berhenti: kunci potongan asal. Paling banyak satu dari
+    # potongan asal & alternatifnya yang dijadwalkan.
+    alt_of: str | None = None
 
     @property
     def weight(self) -> int:
@@ -57,6 +64,21 @@ class Chunk:
     @property
     def blended(self) -> bool:
         return self.flavor in ("CH", "ST")
+
+
+@dataclass(frozen=True)
+class Block:
+    """Aset berhenti (downtime) di [start, end).
+
+    `resource`: filler `FL-xx`; jalur `J1`–`J5` (sterilizer, aseptic tank, atau pipa di antaranya;
+    jalan lagi setelah CIP); `TH` (thermizer, durasi sudah dikali porsi kapasitas yang hilang);
+    tangki simpan `SFP-xx`. `asset` = aset yang dilaporkan PPIC (mis. ST-03 atau CON-014).
+    """
+
+    resource: str
+    start: int
+    end: int
+    asset: str = ""
 
 
 @dataclass(frozen=True)
@@ -90,10 +112,10 @@ class Campaign:
 class Params:
     chunk_l: float = 30_000.0  # isi tangki simpan terkecil
     chunk_max_min: int | None = None  # batas jam filler per potongan (perlu saat kampanye pendek)
-    max_campaign_min: int = 12 * 60  # ASUMSI (belum dikonfirmasi; riwayat maks 2,28 jam)
+    max_campaign_min: int = 12 * 60  # keputusan owner 28 Nov (riwayat: 1 batch/run, maks 2,28 j)
     lag_min: int = 30  # tangki simpan → sterilizer → aseptic tank → filler
     sfp_hold_min: int = 14 * 60  # batas diam tangki simpan (pakai yang ketat)
-    blend_lph: float | None = None  # None = premix/mixing tidak dibatasi
+    blend_lph: float | None = None  # None = premix tidak dibatasi (ikut riwayat, owner 28 Nov)
     utilization: float = 1.0  # % utilisasi filler (cadangan kerusakan, brief "Batasan")
     floor_fraction: float = 3 / 7
     block1_min: int = 72 * 60
@@ -104,7 +126,10 @@ class Params:
     freeze_min: int = 120
     dev_weight: int = 5  # penalti geser per menit saat susun ulang
     campaign_weight: int = 100_000  # bobot 1 kampanye (= 1 CIP) di tahap 2
-    max_slots: int = 4  # slot kampanye maks per (jalur, produk cair) per blok
+    max_slots: int = 8  # slot kampanye maks per (jalur, produk cair) per blok
+    # Jalur boleh menganggur paling lama ini di dalam kampanye (= ganti ukuran terlama). Lebih lama
+    # berarti aseptic tank kosong → wajib CIP (CIP_EMPTY) → harus kampanye baru.
+    idle_max_min: int = 60
 
 
 @dataclass
@@ -128,6 +153,7 @@ class Problem:
     campaign_plan: list[tuple[str, str, list[str], int | None]] = field(default_factory=list)
     old_filler: dict[str, str] = field(default_factory=dict)
     min_slots: dict[tuple[str, str], int] = field(default_factory=dict)
+    blocked: list[Block] = field(default_factory=list)  # aset berhenti
 
 
 @dataclass

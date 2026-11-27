@@ -84,3 +84,24 @@ class ScheduleCampaign(Base):
     start: Mapped[datetime]
     end: Mapped[datetime]
     cip_end: Mapped[datetime]
+
+
+class AssetDowntime(Base):
+    """Mesin/pipa berhenti yang dilaporkan PPIC. Semua generate & usulan minggu itu memakainya
+    sebagai aset yang tidak bisa dipakai selama berhenti (`end_actual` kalau sudah jalan lagi,
+    selain itu `end_estimate`)."""
+
+    __tablename__ = "asset_downtime"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    week: Mapped[int] = mapped_column(index=True)
+    asset_id: Mapped[str]
+    asset_type: Mapped[str]
+    reason: Mapped[str]
+    start: Mapped[datetime]
+    end_estimate: Mapped[datetime]
+    end_actual: Mapped[datetime | None]
+    estimate_source: Mapped[str]
+    note: Mapped[str] = mapped_column(default="", server_default="")
+    created_at: Mapped[datetime]
+    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("schedule_run.id"))

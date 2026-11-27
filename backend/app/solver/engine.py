@@ -60,7 +60,15 @@ def from_greedy(pb: Problem, g: GreedyResult) -> Solution:
     members: dict[tuple[str, str, int], list[Placed]] = defaultdict(list)
     for key, pl in g.placed.items():
         members[(pl.chunk.line, pl.chunk.liquid, g.slot[key])].append(pl)
+    # slot < jumlah kampanye beku grup itu = perpanjangan kampanye beku (urut jam mulai)
+    fixed: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for fc in sorted(pb.fixed_campaigns, key=lambda c: c.start):
+        fixed[(fc.line, fc.liquid)].append(fc.id)
     fixed_id_of: dict[tuple[str, str, int], int] = {}
+    for line, liquid, idx in members:
+        ids = fixed.get((line, liquid), [])
+        if idx < len(ids):
+            fixed_id_of[(line, liquid, idx)] = ids[idx]
     items, campaigns = assemble(pb, members, fixed_id_of)
     return Solution(items, campaigns)
 

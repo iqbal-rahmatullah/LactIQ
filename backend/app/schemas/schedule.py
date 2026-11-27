@@ -100,7 +100,9 @@ class MilkImpactOut(BaseModel):
     truk: list[str]
 
 
-Reason = Literal["susu_kurang", "susu_telat", "susu_lebih_awal", "manual"]
+Reason = Literal[
+    "susu_kurang", "susu_telat", "susu_lebih_awal", "mesin_berhenti", "mesin_jalan_lagi", "manual"
+]
 
 
 class ProposalIn(BaseModel):
@@ -109,7 +111,14 @@ class ProposalIn(BaseModel):
 
 
 ChangeKind = Literal[
-    "geser", "pindah_filler", "dimajukan", "ke_blok_berikutnya", "dikurangi", "belum_terjadwal"
+    "geser",
+    "dijeda",
+    "pindah_filler",
+    "pindah_jalur",
+    "dimajukan",
+    "ke_blok_berikutnya",
+    "dikurangi",
+    "belum_terjadwal",
 ]
 
 
@@ -136,3 +145,52 @@ class ProposalOut(BaseModel):
     perubahan: list[ChangeOut]
     kpi_lama: dict[str, Any]
     kpi_baru: dict[str, Any]
+
+
+class DowntimeReasonOut(BaseModel):
+    alasan: str
+    median_menit: int
+    p75_menit: int
+    kejadian: int
+
+
+class DowntimeReasonsOut(BaseModel):
+    """Pilihan alasan berhenti per aset + lama berhenti dari riwayat (acuan perkiraan selesai)."""
+
+    aset: str
+    jenis: str
+    alasan: list[DowntimeReasonOut]
+    default_menit: int
+
+
+class DowntimeIn(BaseModel):
+    aset: str = Field(min_length=2, max_length=20)  # mis. FL-05, ST-03, SFP-07, CON-014
+    alasan: str = Field(min_length=1, max_length=80)
+    mulai: datetime | None = None  # WIB; kosong = sekarang
+    perkiraan_selesai: datetime | None = None  # WIB; kosong = median riwayat alasan itu
+    catatan: str = Field(default="", max_length=300)
+
+
+class DowntimeDoneIn(BaseModel):
+    selesai: datetime | None = None  # WIB; kosong = sekarang
+
+
+class DowntimeOut(BaseModel):
+    id: int
+    minggu: int
+    aset: str
+    jenis: str
+    alasan: str
+    mulai: datetime
+    perkiraan_selesai: datetime
+    selesai: datetime | None
+    sumber_perkiraan: str
+    catatan: str
+    usulan_id: int | None
+
+
+class DowntimeResult(BaseModel):
+    """Downtime tersimpan + usulan susun ulang (None kalau belum ada jadwal / tidak perlu)."""
+
+    downtime: DowntimeOut
+    usulan: ProposalOut | None

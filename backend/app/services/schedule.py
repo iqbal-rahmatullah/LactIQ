@@ -3,6 +3,8 @@
 - Case 1 `generate`: 7 hari (blok 1 + blok 2). Setelah blok 1 dikunci, generate ulang hanya blok 2.
 - Case 2 & 3 `propose`: susun ulang sisa blok berjalan → usulan; jadwal berlaku tetap sampai
   usulan disetujui (`approve`). `impact` = cek cepat tanpa solver setelah tombol truk.
+- Downtime `report_downtime` / `finish_downtime`: mesin/pipa berhenti → aset diblokir → usulan
+  (potongan yang sedang jalan dijeda; yang belum mulai pindah filler/jalur atau mundur).
 """
 
 from collections import defaultdict
@@ -15,13 +17,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.errors import Conflict, NotFound
+from app.core.errors import Conflict, Invalid, NotFound
 from app.ml.predictor import Predictor
-from app.models.schedule import ScheduleCampaign, ScheduleItem, ScheduleRun
+from app.models.schedule import AssetDowntime, ScheduleCampaign, ScheduleItem, ScheduleRun
 from app.schemas.schedule import (
     CampaignOut,
     ChangeKind,
     ChangeOut,
+    DowntimeDoneIn,
+    DowntimeIn,
+    DowntimeOut,
+    DowntimeReasonOut,
+    DowntimeReasonsOut,
+    DowntimeResult,
     ImpactItem,
     ItemOut,
     MilkImpactOut,
@@ -33,19 +41,31 @@ from app.schemas.schedule import (
 from app.services import weekly
 from app.services.timeutil import wib_to_utc
 from app.services.trucks import list_trips
-from app.solver.data import Campaign, Chunk, Params, Placed, Supply
+from app.solver.data import Block, Campaign, Chunk, Params, Placed, Supply
 from app.solver.impact import milk_impact
-from app.solver.master import FILLER_LINE, LINES, eligible_fillers, parse_sku
+from app.solver.master import (
+    DOWNTIME_DEFAULT_MIN,
+    DOWNTIME_HISTORY,
+    FILLER_LINE,
+    LINES,
+    asset_type,
+    block_resource,
+    eligible_fillers,
+    parse_sku,
+)
 from app.solver.metrics import kpis, milk_low_from
 from app.solver.plan import keep_old, level_after, plan_block2, plan_week, replan
 from app.solver.split import floor_demands
 from app.solver.tanks import assign_tanks
 from app.solver.timing import filler_min
+from app.solver.validate import RAW_HOLD_MIN, physical_checks
 
 REASON_LABEL = {
     "susu_kurang": "susu kurang",
     "susu_telat": "susu siap lebih lambat dari rencana",
     "susu_lebih_awal": "susu siap lebih awal dari rencana",
+    "mesin_berhenti": "mesin/pipa berhenti",
+    "mesin_jalan_lagi": "mesin/pipa jalan lagi",
     "manual": "permintaan PPIC",
 }
 
@@ -187,6 +207,8 @@ def _save(
     supply: list[Supply],
     locked: int,
     parent_id: int | None,
+    blocks: list[Block] | None = None,
+    pinned: dict[str, str] | None = None,
 ) -> ScheduleRun:
     run = ScheduleRun(
         week=week,
@@ -202,7 +224,8 @@ def _save(
     )
     session.add(run)
     session.flush()
-    tanks = assign_tanks(items)
+    down = [(b.resource, b.start, b.end) for b in blocks or [] if b.resource.startswith("SFP-")]
+    tanks = assign_tanks(items, down, pinned)
     camp_block: dict[int, int] = {}
     for i in items:
         line = LINES[i.chunk.line]
@@ -392,10 +415,14 @@ def generate(
         used = {i.campaign for i in b1}
         lock1 = (b1, [c for c in camps if c.id in used])
     demands = floor_demands(inp.targets, inp.carried, p.floor_fraction)
-    wp = plan_week(demands, inp.supply, inp.stock, p, lock1)
-    kpi = kpis(wp.items, wp.campaigns, inp.targets, inp.supply, inp.stock, (0, p.week_min))
+    blocks = _blocks(session, week, inp.origin, p)
+    wp = plan_week(demands, inp.supply, inp.stock, p, lock1, blocks)
+    kpi = kpis(wp.items, wp.campaigns, inp.targets, inp.supply, inp.stock, (0, p.week_min), blocks)
+    phys = physical_checks(wp.items, inp.supply, inp.stock)
     summary = {
         "kpi": kpi,
+        "batas_fisik": phys,
+        "peringatan": _warnings(phys),
         "pack_per_blok": _block_packs(wp.items, wp.block_of),
         "lantai_blok1_pack": sum(d.floor_packs for d in demands),
         "belum_terjadwal": wp.unscheduled,
@@ -426,6 +453,7 @@ def generate(
         supply=inp.supply,
         locked=locked,
         parent_id=parent,
+        blocks=blocks,
     )
     return schedule_out(session, run)
 
@@ -560,7 +588,7 @@ def _changes(
     origin: datetime,
 ) -> list[ChangeOut]:
     """Perubahan potongan blok berjalan & sesudahnya (blok yang sudah lewat tidak berubah)."""
-    after = {i.chunk.key: i for i in new}
+    after = {(i.chunk.alt_of or i.chunk.key): i for i in new}
     out: list[ChangeOut] = []
     for o in old:
         k = o.chunk.key
@@ -573,10 +601,14 @@ def _changes(
             jenis = "ke_blok_berikutnya" if ob == block == 1 else "belum_terjadwal"
         elif ob > block and new_block.get(k, 1) == block:
             jenis = "dimajukan"
+        elif n.chunk.line != o.chunk.line:
+            jenis = "pindah_jalur"
         elif n.filler != o.filler:
             jenis = "pindah_filler"
         elif abs(n.start - o.start) >= 5:
             jenis = "geser"
+        elif n.end - o.end >= 5:
+            jenis = "dijeda"
         elif n.chunk.packs < o.chunk.packs:
             jenis = "dikurangi"
         if jenis is None:
@@ -620,8 +652,12 @@ def _sentence(
     if count["geser"]:
         avg = sum(shift) // len(shift)
         parts.append(f"{count['geser']} potongan digeser rata-rata {avg} menit")
+    if count["dijeda"]:
+        parts.append(f"{count['dijeda']} potongan yang sedang jalan dijeda sampai mesin jalan lagi")
     if count["pindah_filler"]:
         parts.append(f"{count['pindah_filler']} potongan pindah filler")
+    if count["pindah_jalur"]:
+        parts.append(f"{count['pindah_jalur']} potongan pindah jalur")
     if count["dimajukan"]:
         parts.append(f"{count['dimajukan']} potongan dimajukan dari blok berikutnya")
     if count["ke_blok_berikutnya"]:
@@ -668,7 +704,8 @@ def propose(
         kept, caps, cut = _trim(items, block_of, block, inp.targets, p)
     raw_level = level_after(inp.stock, inp.supply, kept, now_min)
     level = max(0.0, raw_level)  # kekurangan sebelum jam ini sudah terjadi, tidak bisa diubah
-    sol, _ = replan(kept, camps, block_of, now_min, level, inp.supply, caps, p)
+    blocks = _blocks(session, week, active.week_start, p)
+    sol, _ = replan(kept, camps, block_of, now_min, level, inp.supply, caps, p, blocks=blocks)
 
     stats: dict[str, Any] = {"blok_berjalan": sol.stats}
     parts: list[tuple[list[Placed], list[Campaign], int]]
@@ -676,7 +713,14 @@ def propose(
         old_b2 = [i for i in items if block_of.get(i.chunk.key, 1) == 2]
         demands = floor_demands(inp.targets, inp.carried, p.floor_fraction)
         b2 = plan_block2(
-            demands, inp.supply, inp.stock, p, sol.items, sol.campaigns, old=(old_b2, camps)
+            demands,
+            inp.supply,
+            inp.stock,
+            p,
+            sol.items,
+            sol.campaigns,
+            old=(old_b2, camps),
+            blocks=blocks,
         )
         stats["blok2"] = b2.stats
         parts = [(sol.items, sol.campaigns, 1), (b2.items, b2.campaigns, 2)]
@@ -697,14 +741,16 @@ def propose(
             new_items.append(replace(i, campaign=remap[i.campaign]))
             new_block[i.chunk.key] = blk
 
-    kept_old = keep_old(items, new_items, inp.supply, now_min, raw_level)
+    kept_old = keep_old(items, new_items, inp.supply, now_min, raw_level, blocks)
     if kept_old:  # jadwal lama masih sah & susunan baru tidak lebih baik → tidak ada perubahan
         new_items, new_camps, new_block = list(items), list(camps), dict(block_of)
         stats["pengaman"] = "jadwal lama dipertahankan"
-    old_kpi = kpis(items, camps, inp.targets, inp.supply, inp.stock, (0, p.week_min))
-    new_kpi = kpis(new_items, new_camps, inp.targets, inp.supply, inp.stock, (0, p.week_min))
+    span = (0, p.week_min)
+    old_kpi = kpis(items, camps, inp.targets, inp.supply, inp.stock, span, blocks)
+    new_kpi = kpis(new_items, new_camps, inp.targets, inp.supply, inp.stock, span, blocks)
     for kpi, its in ((old_kpi, items), (new_kpi, new_items)):
         kpi["susu_terendah_dari_sekarang_l"] = milk_low_from(its, inp.supply, now_min, level)
+        kpi["susu_kurang_sebelum_sekarang_l"] = round(max(0.0, -raw_level))
     changes = _changes(items, new_items, block_of, new_block, block, active.week_start)
     text = _sentence(body.alasan, changes, old_kpi, new_kpi, block)
     if kept_old:
@@ -717,10 +763,25 @@ def propose(
             f" Perhatian: menurut jadwal, susu sudah kurang ±{-raw_level:,.0f} L sebelum jam ini;"
             " potongan yang dijadwalkan sebelumnya mungkin tidak jalan penuh — cek di lapangan."
         ).replace(",", ".")
+    phys = physical_checks(new_items, inp.supply, inp.stock)
+    warn = _warnings(phys)
+    if warn:
+        text += " " + " ".join(warn)
     if body.catatan:
         text += f" Catatan PPIC: {body.catatan}"
     summary = {
         "kpi": new_kpi,
+        "batas_fisik": phys,
+        "peringatan": warn,
+        "berhenti": [
+            {
+                "aset": b.asset,
+                "sumber_daya": b.resource,
+                "mulai_menit": b.start,
+                "selesai_menit": b.end,
+            }
+            for b in blocks
+        ],
         "kpi_lama": old_kpi,
         "pack_per_blok": _block_packs(new_items, new_block),
         "ringkasan": text,
@@ -745,6 +806,8 @@ def propose(
         supply=inp.supply,
         locked=active.locked_block,
         parent_id=active.id,
+        blocks=blocks,
+        pinned=_pinned(session, active, now_min),
     )
     return ProposalOut(
         run_id=run.id,
@@ -807,3 +870,179 @@ def reject(session: Session, run_id: int) -> ProposalOut:
     run.status = "ditolak"
     session.flush()
     return _proposal_out(session, run)
+
+
+# ---------------------------------------------------------------- batas fisik & tangki
+def _warnings(phys: dict[str, float]) -> list[str]:
+    """Batas fisik yang belum dimodelkan → kalimat peringatan untuk PPIC (angka dari engine)."""
+    out = []
+    if phys["jam_di_atas_kapasitas_mentah"] > 0:
+        out.append(
+            f"Perhatian: isi tangki susu mentah melewati {phys['kapasitas_tangki_mentah_l']:,.0f} L"
+            f" selama ±{phys['jam_di_atas_kapasitas_mentah']} jam (puncak"
+            f" {phys['susu_mentah_puncak_l']:,.0f} L): truk perlu menunggu atau susu langsung ke"
+            " thermizer lewat bay 3–4.".replace(",", ".")
+        )
+    if phys["susu_diam_lebih_12_jam_l"] > 0:
+        out.append(
+            f"Perhatian: ±{phys['susu_diam_lebih_12_jam_l']:,.0f} L susu menunggu di tangki mentah"
+            f" lebih dari {RAW_HOLD_MIN // 60} jam sebelum thermizer.".replace(",", ".")
+        )
+    return out
+
+
+def _pinned(session: Session, run: ScheduleRun, now_min: int) -> dict[str, str]:
+    """Potongan yang tangkinya sudah terisi sebelum sekarang tetap di tangki itu."""
+    out: dict[str, str] = {}
+    for it in session.scalars(select(ScheduleItem).where(ScheduleItem.run_id == run.id)):
+        if _minutes(it.thermizer_start, run.week_start) < now_min:
+            out[it.chunk_key] = it.sfp_tank_id
+    return out
+
+
+# ---------------------------------------------------------------- downtime
+def downtime_reasons(asset: str) -> DowntimeReasonsOut:
+    """Alasan berhenti untuk jenis aset ini + lama berhenti dari riwayat (median, p75)."""
+    try:
+        kind = asset_type(asset)
+    except ValueError as e:
+        raise Invalid(str(e)) from e
+    rows = [
+        DowntimeReasonOut(alasan=r, median_menit=m, p75_menit=q, kejadian=n)
+        for r, (m, q, n) in sorted(DOWNTIME_HISTORY[kind].items(), key=lambda kv: -kv[1][2])
+    ]
+    return DowntimeReasonsOut(
+        aset=asset, jenis=kind, alasan=rows, default_menit=DOWNTIME_DEFAULT_MIN
+    )
+
+
+def _estimate(kind: str, reason: str) -> tuple[int, str]:
+    hist = DOWNTIME_HISTORY.get(kind, {}).get(reason)
+    if hist is not None:
+        return hist[0], f'median {hist[2]} kejadian riwayat "{reason}"'
+    return DOWNTIME_DEFAULT_MIN, "belum ada riwayat, perkiraan umum"
+
+
+def _blocks(session: Session, week: int, origin: datetime, p: Params) -> list[Block]:
+    """Downtime minggu ini → aset diblokir di solver (menit sejak Minggu 06:00 WIB)."""
+    out: list[Block] = []
+    for d in session.scalars(select(AssetDowntime).where(AssetDowntime.week == week)):
+        resource, share = block_resource(d.asset_id)
+        start = _minutes(d.start, origin)
+        end = _minutes(d.end_actual or d.end_estimate, origin)
+        end = start + max(1, round((end - start) * share))
+        if end > 0 and start < p.week_min:
+            out.append(Block(resource, start, end, d.asset_id))
+    return out
+
+
+def _downtime_out(d: AssetDowntime) -> DowntimeOut:
+    return DowntimeOut(
+        id=d.id,
+        minggu=d.week,
+        aset=d.asset_id,
+        jenis=d.asset_type,
+        alasan=d.reason,
+        mulai=d.start,
+        perkiraan_selesai=d.end_estimate,
+        selesai=d.end_actual,
+        sumber_perkiraan=d.estimate_source,
+        catatan=d.note,
+        usulan_id=d.proposal_id,
+    )
+
+
+def list_downtime(session: Session, week: int) -> list[DowntimeOut]:
+    rows = session.scalars(
+        select(AssetDowntime).where(AssetDowntime.week == week).order_by(AssetDowntime.start)
+    )
+    return [_downtime_out(d) for d in rows]
+
+
+def report_downtime(
+    session: Session,
+    predictor: Predictor,
+    history: pd.DataFrame | None,
+    week: int,
+    body: DowntimeIn,
+    start: datetime | None,
+    end: datetime | None,
+    now: datetime | None = None,
+) -> DowntimeResult:
+    """Mesin/pipa berhenti: simpan, lalu langsung susun usulan (kalau jadwal minggu ini ada)."""
+    try:
+        kind = asset_type(body.aset)
+    except ValueError as e:
+        raise Invalid(str(e)) from e
+    now_utc = now or datetime.now(UTC)
+    start = start or now_utc
+    if end is not None:
+        source = "diisi PPIC"
+    else:
+        minutes, source = _estimate(kind, body.alasan)
+        end = start + timedelta(minutes=minutes)
+    if end <= start:
+        raise Invalid("Perkiraan selesai harus setelah mulai berhenti")
+    d = AssetDowntime(
+        week=week,
+        asset_id=body.aset,
+        asset_type=kind,
+        reason=body.alasan,
+        start=start,
+        end_estimate=end,
+        end_actual=None,
+        estimate_source=source,
+        note=body.catatan,
+        created_at=now_utc,
+    )
+    session.add(d)
+    session.flush()
+    proposal = None
+    if _active(session, week) is not None:
+        note = f"{body.aset} berhenti ({body.alasan}), perkiraan {source}."
+        proposal = propose(
+            session,
+            predictor,
+            history,
+            week,
+            ProposalIn(alasan="mesin_berhenti", catatan=note),
+            now,
+        )
+        d.proposal_id = proposal.run_id
+        session.flush()
+    return DowntimeResult(downtime=_downtime_out(d), usulan=proposal)
+
+
+def finish_downtime(
+    session: Session,
+    predictor: Predictor,
+    history: pd.DataFrame | None,
+    downtime_id: int,
+    body: DowntimeDoneIn,
+    end: datetime | None,
+    now: datetime | None = None,
+) -> DowntimeResult:
+    """Mesin jalan lagi: catat jam selesai asli; kalau beda ≥ 15 mnt dari perkiraan → usulan."""
+    d = session.get(AssetDowntime, downtime_id)
+    if d is None:
+        raise NotFound(f"Downtime {downtime_id} tidak ada")
+    if d.end_actual is not None:
+        raise Conflict("Downtime ini sudah ditandai jalan lagi")
+    now_utc = now or datetime.now(UTC)
+    d.end_actual = end or now_utc
+    if d.end_actual <= d.start:
+        raise Invalid("Jam jalan lagi harus setelah mulai berhenti")
+    session.flush()
+    proposal = None
+    gap = abs((d.end_actual - d.end_estimate).total_seconds()) / 60
+    if gap >= 15 and _active(session, d.week) is not None:
+        note = f"{d.asset_id} jalan lagi {gap:.0f} menit dari perkiraan."
+        proposal = propose(
+            session,
+            predictor,
+            history,
+            d.week,
+            ProposalIn(alasan="mesin_jalan_lagi", catatan=note),
+            now,
+        )
+    return DowntimeResult(downtime=_downtime_out(d), usulan=proposal)

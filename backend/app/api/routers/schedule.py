@@ -4,7 +4,18 @@ from fastapi import APIRouter
 
 from app.api.routers.trucks import HistoryDep, PredictorDep
 from app.db.session import SessionDep
-from app.schemas.schedule import LockIn, MilkImpactOut, ProposalIn, ProposalOut, ScheduleOut
+from app.schemas.schedule import (
+    DowntimeDoneIn,
+    DowntimeIn,
+    DowntimeOut,
+    DowntimeReasonsOut,
+    DowntimeResult,
+    LockIn,
+    MilkImpactOut,
+    ProposalIn,
+    ProposalOut,
+    ScheduleOut,
+)
 from app.services import schedule
 from app.services.timeutil import wib_to_utc
 
@@ -87,3 +98,54 @@ def approve_proposal(run_id: int, session: SessionDep) -> ScheduleOut:
 def reject_proposal(run_id: int, session: SessionDep) -> ProposalOut:
     """PPIC tolak: jadwal lama tetap berlaku."""
     return schedule.reject(session, run_id)
+
+
+@router.get("/downtime/reasons")
+def downtime_reasons(aset: str) -> DowntimeReasonsOut:
+    """Alasan berhenti untuk aset ini + lama berhenti riwayat (acuan perkiraan selesai)."""
+    return schedule.downtime_reasons(aset)
+
+
+@router.get("/weeks/{week}/downtime")
+def list_downtime(week: int, session: SessionDep) -> list[DowntimeOut]:
+    return schedule.list_downtime(session, week)
+
+
+@router.post("/weeks/{week}/downtime")
+def report_downtime(
+    week: int,
+    body: DowntimeIn,
+    session: SessionDep,
+    predictor: PredictorDep,
+    history: HistoryDep,
+    sekarang: datetime | None = None,
+) -> DowntimeResult:
+    """Mesin/pipa berhenti → aset diblokir → usulan susun ulang (dijeda / pindah / mundur).
+
+    `mulai` & `perkiraan_selesai` dalam WIB; perkiraan kosong = median riwayat alasan itu.
+    """
+    return schedule.report_downtime(
+        session,
+        predictor,
+        history,
+        week,
+        body,
+        _utc(body.mulai),
+        _utc(body.perkiraan_selesai),
+        _utc(sekarang),
+    )
+
+
+@router.post("/downtime/{downtime_id}/selesai")
+def finish_downtime(
+    downtime_id: int,
+    body: DowntimeDoneIn,
+    session: SessionDep,
+    predictor: PredictorDep,
+    history: HistoryDep,
+    sekarang: datetime | None = None,
+) -> DowntimeResult:
+    """Mesin jalan lagi: jam asli dicatat; beda ≥ 15 mnt dari perkiraan → usulan baru."""
+    return schedule.finish_downtime(
+        session, predictor, history, downtime_id, body, _utc(body.selesai), _utc(sekarang)
+    )
