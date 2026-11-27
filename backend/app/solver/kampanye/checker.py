@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from app.solver.model import (
+from app.solver.kampanye.model import (
     Campaign,
     Metrics,
     Problem,

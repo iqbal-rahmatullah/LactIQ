@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from app.api.routers.trucks import HistoryDep, PredictorDep
 from app.db.session import SessionDep
-from app.schemas.schedule import CheckOut, DraftIn, ScheduleBundle, ScheduleOut
+from app.schemas.schedule_version import CheckOut, DraftIn, ScheduleBundle, ScheduleVersionOut
 from app.services import production
 from app.services.timeutil import wib_to_utc
 
@@ -24,7 +24,7 @@ def post_solve(
     predictor: PredictorDep,
     history: HistoryDep,
     sekarang: datetime | None = None,
-) -> ScheduleOut:
+) -> ScheduleVersionOut:
     """Susun jadwal kampanye seminggu dari plan mingguan, jadwal truk, dan master.
 
     Hasilnya usulan; jadwal berlaku tidak berubah sampai usulan disetujui.
@@ -34,7 +34,7 @@ def post_solve(
 
 
 @router.post("/schedules/{version_id}/approve")
-def post_approve(version_id: int, session: SessionDep) -> ScheduleOut:
+def post_approve(version_id: int, session: SessionDep) -> ScheduleVersionOut:
     """Usulan menjadi jadwal berlaku; versi berlaku lama diarsipkan."""
     return production.approve(session, version_id)
 
@@ -46,6 +46,6 @@ def post_check(body: DraftIn, session: SessionDep) -> CheckOut:
 
 
 @router.post("/schedules/draft")
-def post_draft(body: DraftIn, session: SessionDep) -> ScheduleOut:
+def post_draft(body: DraftIn, session: SessionDep) -> ScheduleVersionOut:
     """Simpan jadwal manual sebagai usulan (hanya kalau lolos semua aturan)."""
     return production.save_draft(session, body)

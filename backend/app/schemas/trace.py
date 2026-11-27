@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from app.schemas.schedule import CampaignOut
+from app.schemas.schedule_version import VersionCampaignOut
 
 
 class SourceShare(BaseModel):
@@ -15,13 +15,13 @@ class SourceShare(BaseModel):
 
 
 class CampaignTrace(BaseModel):
-    kampanye: CampaignOut
+    kampanye: VersionCampaignOut
     nama: str
     sumber: list[SourceShare]
 
 
 class TruckUse(BaseModel):
-    kampanye: CampaignOut
+    kampanye: VersionCampaignOut
     nama: str
     liter: int
 

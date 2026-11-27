@@ -3,9 +3,9 @@
 import time
 from dataclasses import replace
 
-from app.solver.checker import check
-from app.solver.cpsat import solve
-from app.solver.model import (
+from app.solver.kampanye.checker import check
+from app.solver.kampanye.cpsat import solve
+from app.solver.kampanye.model import (
     Campaign,
     PathSpec,
     Problem,

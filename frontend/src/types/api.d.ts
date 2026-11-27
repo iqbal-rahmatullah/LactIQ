@@ -499,6 +499,216 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/schedule/weeks/{week}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Schedule
+         * @description Case 1: susun jadwal 7 hari dari target mingguan + jam susu siap tiap truk (ML).
+         *
+         *     Belum dikunci → blok 1 (Min–Rab) + blok 2 (Rab–Min). Blok 1 sudah dikunci (generate Selasa)
+         *     → hanya blok 2 yang disusun ulang dengan keadaan nyata. Jadwal baru langsung berlaku.
+         */
+        post: operations["generate_schedule_api_schedule_weeks__week__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/weeks/{week}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Schedule
+         * @description Jadwal yang berlaku: order per filler, kampanye per jalur, potongan + tangki simpan.
+         */
+        get: operations["get_schedule_api_schedule_weeks__week__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/weeks/{week}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lock Block
+         * @description Kunci blok (1 = Min–Rab, H-1 Sabtu; 2 = seminggu, H-1 Selasa setelah generate ulang).
+         */
+        post: operations["lock_block_api_schedule_weeks__week__lock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/weeks/{week}/milk-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Milk Impact
+         * @description Case 3 (cek cepat tanpa solver, dipanggil setelah tombol truk): aman / mundur / maju.
+         */
+        get: operations["get_milk_impact_api_schedule_weeks__week__milk_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/weeks/{week}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Proposals */
+        get: operations["list_proposals_api_schedule_weeks__week__proposals_get"];
+        put?: never;
+        /**
+         * Create Proposal
+         * @description Case 2 & 3: susun ulang sisa blok berjalan → usulan + ringkasan.
+         *
+         *     Dipanggil setelah keputusan susu kurang (`/weekly-targets/{week}/shortage-decision`) atau
+         *     saat cek dampak susu berstatus mundur/maju. Jadwal berlaku tidak berubah sampai disetujui.
+         */
+        post: operations["create_proposal_api_schedule_weeks__week__proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/proposals/{run_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Proposal
+         * @description PPIC setuju: usulan menjadi jadwal berlaku; usulan lain minggu itu diganti.
+         */
+        post: operations["approve_proposal_api_schedule_proposals__run_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/proposals/{run_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Proposal
+         * @description PPIC tolak: jadwal lama tetap berlaku.
+         */
+        post: operations["reject_proposal_api_schedule_proposals__run_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/downtime/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downtime Reasons
+         * @description Alasan berhenti untuk aset ini + lama berhenti riwayat (acuan perkiraan selesai).
+         */
+        get: operations["downtime_reasons_api_schedule_downtime_reasons_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/weeks/{week}/downtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Downtime */
+        get: operations["list_downtime_api_schedule_weeks__week__downtime_get"];
+        put?: never;
+        /**
+         * Report Downtime
+         * @description Mesin/pipa berhenti → aset diblokir → usulan susun ulang (dijeda / pindah / mundur).
+         *
+         *     `mulai` & `perkiraan_selesai` dalam WIB; perkiraan kosong = median riwayat alasan itu.
+         */
+        post: operations["report_downtime_api_schedule_weeks__week__downtime_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/schedule/downtime/{downtime_id}/selesai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Downtime
+         * @description Mesin jalan lagi: jam asli dicatat; beda ≥ 15 mnt dari perkiraan → usulan baru.
+         */
+        post: operations["finish_downtime_api_schedule_downtime__downtime_id__selesai_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -657,12 +867,18 @@ export interface components {
         };
         /** CampaignOut */
         CampaignOut: {
-            /** Kode */
-            kode: string;
-            /** Path Id */
-            path_id: string;
-            /** Cairan */
-            cairan: string;
+            /** No */
+            no: number;
+            /** Blok */
+            blok: number;
+            /** Jalur */
+            jalur: string;
+            /** Sterilizer */
+            sterilizer: string;
+            /** Aseptic Tank */
+            aseptic_tank: string;
+            /** Produk Cair */
+            produk_cair: string;
             /**
              * Mulai
              * Format: date-time
@@ -678,26 +894,40 @@ export interface components {
              * Format: date-time
              */
             cip_selesai: string;
-            /** Mulai Menit */
-            mulai_menit: number;
-            /** Selesai Menit */
-            selesai_menit: number;
-            /** Susu L */
-            susu_l: number;
-            /** Packs */
-            packs: number;
-            /** Runs */
-            runs: components["schemas"]["RunOut"][];
-            /** Slots */
-            slots: components["schemas"]["SlotOut"][];
         };
         /** CampaignTrace */
         CampaignTrace: {
-            kampanye: components["schemas"]["CampaignOut"];
+            kampanye: components["schemas"]["VersionCampaignOut"];
             /** Nama */
             nama: string;
             /** Sumber */
             sumber: components["schemas"]["SourceShare"][];
+        };
+        /** ChangeOut */
+        ChangeOut: {
+            /** Kunci */
+            kunci: string;
+            /** Sku Id */
+            sku_id: string;
+            /**
+             * Jenis
+             * @enum {string}
+             */
+            jenis: "geser" | "dijeda" | "pindah_filler" | "pindah_jalur" | "dimajukan" | "ke_blok_berikutnya" | "dikurangi" | "belum_terjadwal";
+            /** Blok */
+            blok: number;
+            /** Filler Lama */
+            filler_lama: string | null;
+            /** Filler Baru */
+            filler_baru: string | null;
+            /** Mulai Lama */
+            mulai_lama: string | null;
+            /** Mulai Baru */
+            mulai_baru: string | null;
+            /** Geser Menit */
+            geser_menit: number;
+            /** Pack */
+            pack: number;
         };
         /** CheckOut */
         CheckOut: {
@@ -740,6 +970,91 @@ export interface components {
             truk_baru: string[];
             cek: components["schemas"]["MilkCheck"];
         };
+        /** DowntimeDoneIn */
+        DowntimeDoneIn: {
+            /** Selesai */
+            selesai?: string | null;
+        };
+        /** DowntimeIn */
+        DowntimeIn: {
+            /** Aset */
+            aset: string;
+            /** Alasan */
+            alasan: string;
+            /** Mulai */
+            mulai?: string | null;
+            /** Perkiraan Selesai */
+            perkiraan_selesai?: string | null;
+            /**
+             * Catatan
+             * @default
+             */
+            catatan: string;
+        };
+        /** DowntimeOut */
+        DowntimeOut: {
+            /** Id */
+            id: number;
+            /** Minggu */
+            minggu: number;
+            /** Aset */
+            aset: string;
+            /** Jenis */
+            jenis: string;
+            /** Alasan */
+            alasan: string;
+            /**
+             * Mulai
+             * Format: date-time
+             */
+            mulai: string;
+            /**
+             * Perkiraan Selesai
+             * Format: date-time
+             */
+            perkiraan_selesai: string;
+            /** Selesai */
+            selesai: string | null;
+            /** Sumber Perkiraan */
+            sumber_perkiraan: string;
+            /** Catatan */
+            catatan: string;
+            /** Usulan Id */
+            usulan_id: number | null;
+        };
+        /** DowntimeReasonOut */
+        DowntimeReasonOut: {
+            /** Alasan */
+            alasan: string;
+            /** Median Menit */
+            median_menit: number;
+            /** P75 Menit */
+            p75_menit: number;
+            /** Kejadian */
+            kejadian: number;
+        };
+        /**
+         * DowntimeReasonsOut
+         * @description Pilihan alasan berhenti per aset + lama berhenti dari riwayat (acuan perkiraan selesai).
+         */
+        DowntimeReasonsOut: {
+            /** Aset */
+            aset: string;
+            /** Jenis */
+            jenis: string;
+            /** Alasan */
+            alasan: components["schemas"]["DowntimeReasonOut"][];
+            /** Default Menit */
+            default_menit: number;
+        };
+        /**
+         * DowntimeResult
+         * @description Downtime tersimpan + usulan susun ulang (None kalau belum ada jadwal / tidak perlu).
+         */
+        DowntimeResult: {
+            downtime: components["schemas"]["DowntimeOut"];
+            usulan: components["schemas"]["ProposalOut"] | null;
+        };
         /**
          * DraftIn
          * @description Jadwal hasil seret manual, berdasar versi `dasar_id`.
@@ -765,6 +1080,22 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** ImpactItem */
+        ImpactItem: {
+            /** Kunci */
+            kunci: string;
+            /** Sku Id */
+            sku_id: string;
+            /** Filler */
+            filler: string;
+            /**
+             * Mulai
+             * Format: date-time
+             */
+            mulai: string;
+            /** Pack */
+            pack: number;
+        };
         /** ImportErrors */
         ImportErrors: {
             /** Detail */
@@ -788,6 +1119,72 @@ export interface components {
             hari_selesai: string;
             /** Diganti */
             diganti: number;
+        };
+        /**
+         * ItemOut
+         * @description Satu potongan terjadwal (≤ 1 isi tangki simpan).
+         */
+        ItemOut: {
+            /** Kunci */
+            kunci: string;
+            /** Sku Id */
+            sku_id: string;
+            /** Produk Cair */
+            produk_cair: string;
+            /** Jalur */
+            jalur: string;
+            /** Sterilizer */
+            sterilizer: string;
+            /** Aseptic Tank */
+            aseptic_tank: string;
+            /** Filler */
+            filler: string;
+            /** Tangki Simpan */
+            tangki_simpan: string;
+            /** Blok */
+            blok: number;
+            /** Jenis */
+            jenis: string;
+            /** Kampanye */
+            kampanye: number;
+            /** Pack */
+            pack: number;
+            /** Liter */
+            liter: number;
+            /** Susu L */
+            susu_l: number;
+            /**
+             * Mulai
+             * Format: date-time
+             */
+            mulai: string;
+            /**
+             * Selesai
+             * Format: date-time
+             */
+            selesai: string;
+            /**
+             * Thermizer Mulai
+             * Format: date-time
+             */
+            thermizer_mulai: string;
+            /**
+             * Thermizer Selesai
+             * Format: date-time
+             */
+            thermizer_selesai: string;
+            /** Premix Mulai */
+            premix_mulai: string | null;
+            /** Premix Selesai */
+            premix_selesai: string | null;
+        };
+        /** LockIn */
+        LockIn: {
+            /**
+             * Blok
+             * @enum {integer}
+             */
+            blok: 1 | 2;
         };
         /** Metrics */
         Metrics: {
@@ -887,6 +1284,35 @@ export interface components {
             kurang_pack: number;
         };
         /**
+         * MilkImpactOut
+         * @description Case 3: dampak perkiraan susu siap terbaru ke jadwal yang berlaku.
+         */
+        MilkImpactOut: {
+            /** Minggu */
+            minggu: number;
+            /** Run Id */
+            run_id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "aman" | "mundur" | "maju";
+            /** Pesan */
+            pesan: string;
+            /** Susu Sekarang L */
+            susu_sekarang_l: number;
+            /** Pertama Kurang */
+            pertama_kurang: string | null;
+            /** Kurang L */
+            kurang_l: number;
+            /** Potongan Terdampak */
+            potongan_terdampak: components["schemas"]["ImpactItem"][];
+            /** Maju Menit */
+            maju_menit: number;
+            /** Truk */
+            truk: string[];
+        };
+        /**
          * MundurInfo
          * @description Asal pack hasil mundur di minggu ini.
          */
@@ -936,6 +1362,36 @@ export interface components {
             complete: boolean;
         };
         /**
+         * OrderOut
+         * @description Yang dilihat PPIC: potongan berurutan dari SKU sama di filler sama, digabung.
+         */
+        OrderOut: {
+            /** Filler */
+            filler: string;
+            /** Sku Id */
+            sku_id: string;
+            /** Pack */
+            pack: number;
+            /**
+             * Mulai
+             * Format: date-time
+             */
+            mulai: string;
+            /**
+             * Selesai
+             * Format: date-time
+             */
+            selesai: string;
+            /** Blok */
+            blok: number;
+            /** Kampanye */
+            kampanye: number;
+            /** Potongan */
+            potongan: number;
+            /** Dimajukan */
+            dimajukan: boolean;
+        };
+        /**
          * PathOut
          * @description Satu jalur: sterilizer → aseptic tank → filler.
          */
@@ -966,6 +1422,47 @@ export interface components {
             layout?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** ProposalIn */
+        ProposalIn: {
+            /**
+             * Alasan
+             * @enum {string}
+             */
+            alasan: "susu_kurang" | "susu_telat" | "susu_lebih_awal" | "mesin_berhenti" | "mesin_jalan_lagi" | "manual";
+            /**
+             * Catatan
+             * @default
+             */
+            catatan: string;
+        };
+        /** ProposalOut */
+        ProposalOut: {
+            /** Run Id */
+            run_id: number;
+            /** Minggu */
+            minggu: number;
+            /** Status */
+            status: string;
+            /** Alasan */
+            alasan: string;
+            /**
+             * Dibuat
+             * Format: date-time
+             */
+            dibuat: string;
+            /** Ringkasan */
+            ringkasan: string;
+            /** Perubahan */
+            perubahan: components["schemas"]["ChangeOut"][];
+            /** Kpi Lama */
+            kpi_lama: {
+                [key: string]: unknown;
+            };
+            /** Kpi Baru */
+            kpi_baru: {
+                [key: string]: unknown;
+            };
         };
         /** Reduction */
         Reduction: {
@@ -1009,11 +1506,48 @@ export interface components {
         };
         /** ScheduleBundle */
         ScheduleBundle: {
-            berlaku: components["schemas"]["ScheduleOut"] | null;
-            usulan: components["schemas"]["ScheduleOut"] | null;
+            berlaku: components["schemas"]["ScheduleVersionOut"] | null;
+            usulan: components["schemas"]["ScheduleVersionOut"] | null;
         };
         /** ScheduleOut */
         ScheduleOut: {
+            /** Run Id */
+            run_id: number;
+            /** Minggu */
+            minggu: number;
+            /** Status */
+            status: string;
+            /** Jenis */
+            jenis: string;
+            /** Alasan */
+            alasan: string;
+            /**
+             * Dibuat
+             * Format: date-time
+             */
+            dibuat: string;
+            /**
+             * Mulai Minggu
+             * Format: date-time
+             */
+            mulai_minggu: string;
+            /** Blok Dikunci */
+            blok_dikunci: number;
+            /** Ringkasan */
+            ringkasan: {
+                [key: string]: unknown;
+            };
+            /** Order */
+            order: components["schemas"]["OrderOut"][];
+            /** Kampanye */
+            kampanye: components["schemas"]["CampaignOut"][];
+            /** Potongan */
+            potongan: components["schemas"]["ItemOut"][];
+            /** Usulan Menunggu */
+            usulan_menunggu: number[];
+        };
+        /** ScheduleVersionOut */
+        ScheduleVersionOut: {
             /** Id */
             id: number;
             /** Minggu */
@@ -1052,7 +1586,7 @@ export interface components {
             /** Jalur */
             jalur: components["schemas"]["PathOut"][];
             /** Kampanye */
-            kampanye: components["schemas"]["CampaignOut"][];
+            kampanye: components["schemas"]["VersionCampaignOut"][];
             /** Nama Cairan */
             nama_cairan: {
                 [key: string]: string;
@@ -1394,7 +1928,7 @@ export interface components {
         };
         /** TruckUse */
         TruckUse: {
-            kampanye: components["schemas"]["CampaignOut"];
+            kampanye: components["schemas"]["VersionCampaignOut"];
             /** Nama */
             nama: string;
             /** Liter */
@@ -1412,6 +1946,42 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VersionCampaignOut */
+        VersionCampaignOut: {
+            /** Kode */
+            kode: string;
+            /** Path Id */
+            path_id: string;
+            /** Cairan */
+            cairan: string;
+            /**
+             * Mulai
+             * Format: date-time
+             */
+            mulai: string;
+            /**
+             * Selesai
+             * Format: date-time
+             */
+            selesai: string;
+            /**
+             * Cip Selesai
+             * Format: date-time
+             */
+            cip_selesai: string;
+            /** Mulai Menit */
+            mulai_menit: number;
+            /** Selesai Menit */
+            selesai_menit: number;
+            /** Susu L */
+            susu_l: number;
+            /** Packs */
+            packs: number;
+            /** Runs */
+            runs: components["schemas"]["RunOut"][];
+            /** Slots */
+            slots: components["schemas"]["SlotOut"][];
         };
         /** ViolationOut */
         ViolationOut: {
@@ -2096,7 +2666,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScheduleOut"];
+                    "application/json": components["schemas"]["ScheduleVersionOut"];
                 };
             };
             /** @description Validation Error */
@@ -2127,7 +2697,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScheduleOut"];
+                    "application/json": components["schemas"]["ScheduleVersionOut"];
                 };
             };
             /** @description Validation Error */
@@ -2193,7 +2763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScheduleOut"];
+                    "application/json": components["schemas"]["ScheduleVersionOut"];
                 };
             };
             /** @description Validation Error */
@@ -2280,6 +2850,404 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TruckTrace"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_schedule_api_schedule_weeks__week__generate_post: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_schedule_api_schedule_weeks__week__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lock_block_api_schedule_weeks__week__lock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_milk_impact_api_schedule_weeks__week__milk_impact_get: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MilkImpactOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_proposals_api_schedule_weeks__week__proposals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_proposal_api_schedule_weeks__week__proposals_post: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_proposal_api_schedule_proposals__run_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_proposal_api_schedule_proposals__run_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downtime_reasons_api_schedule_downtime_reasons_get: {
+        parameters: {
+            query: {
+                aset: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeReasonsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_downtime_api_schedule_weeks__week__downtime_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_downtime_api_schedule_weeks__week__downtime_post: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                week: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DowntimeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_downtime_api_schedule_downtime__downtime_id__selesai_post: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path: {
+                downtime_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DowntimeDoneIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DowntimeResult"];
                 };
             };
             /** @description Validation Error */

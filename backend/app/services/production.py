@@ -13,9 +13,8 @@ from sqlalchemy.orm import Session
 from app.core.errors import Conflict, Invalid, NotFound
 from app.ml.predictor import Predictor
 from app.models.master import Asset, AssetConnection, FinishedSku
-from app.models.schedule import ScheduleVersion
-from app.schemas.schedule import (
-    CampaignOut,
+from app.models.schedule_version import ScheduleVersion
+from app.schemas.schedule_version import (
     CheckOut,
     CurvePoint,
     DraftIn,
@@ -23,16 +22,17 @@ from app.schemas.schedule import (
     PathOut,
     RunOut,
     ScheduleBundle,
-    ScheduleOut,
+    ScheduleVersionOut,
     SkuCover,
     SlotOut,
+    VersionCampaignOut,
     ViolationOut,
 )
 from app.services import master, weekly
 from app.services.timeutil import utc_to_wib, wib_to_utc
 from app.services.trucks import list_trips
-from app.solver import checker, cpsat
-from app.solver.model import (
+from app.solver.kampanye import checker, cpsat
+from app.solver.kampanye.model import (
     Campaign,
     PathSpec,
     Problem,
@@ -44,7 +44,7 @@ from app.solver.model import (
     supply_at,
     timeline,
 )
-from app.solver.model import (
+from app.solver.kampanye.model import (
     Metrics as SolverMetrics,
 )
 
@@ -307,7 +307,7 @@ def solve_week(
     history: pd.DataFrame | None,
     week: int,
     now: datetime | None,
-) -> ScheduleOut:
+) -> ScheduleVersionOut:
     """Susun jadwal seminggu → usulan baru (usulan lama minggu itu diarsipkan)."""
     built = build_problem(session, predictor, history, week, now)
     if not _solving.acquire(blocking=False):
@@ -347,7 +347,7 @@ def bundle(session: Session, week: int) -> ScheduleBundle:
     )
 
 
-def approve(session: Session, version_id: int) -> ScheduleOut:
+def approve(session: Session, version_id: int) -> ScheduleVersionOut:
     """Usulan → berlaku, versi berlaku lama → arsip (satu transaksi)."""
     v = session.get(ScheduleVersion, version_id)
     if v is None:
@@ -422,7 +422,7 @@ def check_draft(session: Session, body: DraftIn) -> CheckOut:
     )
 
 
-def save_draft(session: Session, body: DraftIn) -> ScheduleOut:
+def save_draft(session: Session, body: DraftIn) -> ScheduleVersionOut:
     """Jadwal manual jadi usulan hanya kalau lolos semua aturan."""
     base = _version(session, body.dasar_id)
     problem = _problem(base.problem)
@@ -481,7 +481,7 @@ def _curve(problem: Problem, camps: tuple[Campaign, ...], start: datetime) -> li
     return out
 
 
-def to_out(session: Session, v: ScheduleVersion) -> ScheduleOut:
+def to_out(session: Session, v: ScheduleVersion) -> ScheduleVersionOut:
     problem = _problem(v.problem)
     camps = tuple(_campaign(c) for c in v.campaigns)
     start = v.horizon_start
@@ -519,7 +519,7 @@ def to_out(session: Session, v: ScheduleVersion) -> ScheduleOut:
             for r in c.runs
         ]
         kampanye.append(
-            CampaignOut(
+            VersionCampaignOut(
                 kode=f"{c.path_id}-K{seq[c.path_id]:02d}",
                 path_id=c.path_id,
                 cairan=c.liquid,
@@ -538,7 +538,7 @@ def to_out(session: Session, v: ScheduleVersion) -> ScheduleOut:
     packs: dict[str, int] = r.get("packs", {})
     names: dict[str, str] = r.get("nama", {})
     live = current(session, v.week)
-    return ScheduleOut(
+    return ScheduleVersionOut(
         id=v.id,
         minggu=v.week,
         status=v.status,  # type: ignore[arg-type]

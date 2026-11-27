@@ -1,133 +1,196 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class PathOut(BaseModel):
-    """Satu jalur: sterilizer → aseptic tank → filler."""
+class ItemOut(BaseModel):
+    """Satu potongan terjadwal (≤ 1 isi tangki simpan)."""
 
-    path_id: str
+    model_config = ConfigDict(from_attributes=True)
+
+    kunci: str
+    sku_id: str
+    produk_cair: str
+    jalur: str
     sterilizer: str
     aseptic_tank: str
-    fillers: list[str]
-    gap_min: int  # jeda CIP antar kampanye
-    hold_min: int  # panjang kampanye maksimal
-
-
-class RunOut(BaseModel):
-    sku_id: str
     filler: str
-    menit: int
-    packs: int
-
-
-class SlotOut(BaseModel):
-    filler: str
-    jenis: Literal["siap", "isi", "ganti"]
+    tangki_simpan: str
+    blok: int
+    jenis: str  # wajib | maju (dimajukan dari blok berikutnya)
+    kampanye: int
+    pack: int
+    liter: float
+    susu_l: float
     mulai: datetime
     selesai: datetime
-    sku_id: str | None
-    packs: int
+    thermizer_mulai: datetime
+    thermizer_selesai: datetime
+    premix_mulai: datetime | None
+    premix_selesai: datetime | None
+
+
+class OrderOut(BaseModel):
+    """Yang dilihat PPIC: potongan berurutan dari SKU sama di filler sama, digabung."""
+
+    filler: str
+    sku_id: str
+    pack: int
+    mulai: datetime
+    selesai: datetime
+    blok: int
+    kampanye: int
+    potongan: int
+    dimajukan: bool
 
 
 class CampaignOut(BaseModel):
-    kode: str  # "P1-K03": kampanye ke-3 jalur P1 minggu ini
-    path_id: str
-    cairan: str
+    no: int
+    blok: int
+    jalur: str
+    sterilizer: str
+    aseptic_tank: str
+    produk_cair: str
     mulai: datetime
     selesai: datetime
     cip_selesai: datetime
-    mulai_menit: int
-    selesai_menit: int
-    susu_l: float  # setara susu segar
-    packs: int
-    runs: list[RunOut]
-    slots: list[SlotOut]
-
-
-class SkuCover(BaseModel):
-    sku_id: str
-    nama: str
-    target: int
-    terjadwal: int
-
-
-class CurvePoint(BaseModel):
-    jam: datetime
-    siap_l: float  # susu siap di tangki simpan, kumulatif sejak awal minggu (termasuk sisa)
-    pakai_l: float  # susu yang ditarik sterilizer menurut jadwal, kumulatif
-
-
-class Metrics(BaseModel):
-    cakupan_pack: float
-    cakupan_liter: float
-    sku_penuh: int
-    sku_total: int
-    kampanye: int
-    ganti_jam: float
-    filler_jalan_jam: float
-    susu_sisa_min_l: float | None
-    susu_buang_l: float
-    cakupan_greedy: float | None
-    batas_atas: float | None
-    status_solver: str
-    detik: float
 
 
 class ScheduleOut(BaseModel):
-    id: int
+    run_id: int
     minggu: int
-    status: Literal["usulan", "berlaku", "arsip"]
-    sumber: Literal["penjadwal", "manual"]
-    induk_id: int | None
-    basi: bool  # usulan yang induknya bukan lagi versi berlaku: wajib dihitung ulang
+    status: str
+    jenis: str
+    alasan: str
     dibuat: datetime
-    disetujui: datetime | None
-    mulai: datetime
-    selesai: datetime
-    jalur: list[PathOut]
+    mulai_minggu: datetime
+    blok_dikunci: int
+    ringkasan: dict[str, Any]
+    order: list[OrderOut]
     kampanye: list[CampaignOut]
-    nama_cairan: dict[str, str]
-    sku: list[SkuCover]
-    kurva: list[CurvePoint]
-    metrik: Metrics
-    catatan: list[str]
+    potongan: list[ItemOut]
+    usulan_menunggu: list[int]
 
 
-class ScheduleBundle(BaseModel):
-    berlaku: ScheduleOut | None
-    usulan: ScheduleOut | None
+class LockIn(BaseModel):
+    blok: Literal[1, 2]
 
 
-class RunIn(BaseModel):
+class ImpactItem(BaseModel):
+    kunci: str
     sku_id: str
     filler: str
-    menit: int = Field(ge=0)
+    mulai: datetime
+    pack: int
 
 
-class CampaignIn(BaseModel):
-    path_id: str
-    cairan: str
-    mulai_menit: int = Field(ge=0)
-    selesai_menit: int = Field(ge=0)
-    runs: list[RunIn]
+class MilkImpactOut(BaseModel):
+    """Case 3: dampak perkiraan susu siap terbaru ke jadwal yang berlaku."""
 
-
-class DraftIn(BaseModel):
-    """Jadwal hasil seret manual, berdasar versi `dasar_id`."""
-
-    dasar_id: int
-    kampanye: list[CampaignIn]
-
-
-class ViolationOut(BaseModel):
-    aturan: str
+    minggu: int
+    run_id: int
+    status: Literal["aman", "mundur", "maju"]
     pesan: str
-    aset: str | None
-    jam: datetime | None
+    susu_sekarang_l: float
+    pertama_kurang: datetime | None
+    kurang_l: float
+    potongan_terdampak: list[ImpactItem]
+    maju_menit: int
+    truk: list[str]
 
 
-class CheckOut(BaseModel):
-    pelanggaran: list[ViolationOut]
-    metrik: Metrics
+Reason = Literal[
+    "susu_kurang", "susu_telat", "susu_lebih_awal", "mesin_berhenti", "mesin_jalan_lagi", "manual"
+]
+
+
+class ProposalIn(BaseModel):
+    alasan: Reason
+    catatan: str = Field(default="", max_length=300)
+
+
+ChangeKind = Literal[
+    "geser",
+    "dijeda",
+    "pindah_filler",
+    "pindah_jalur",
+    "dimajukan",
+    "ke_blok_berikutnya",
+    "dikurangi",
+    "belum_terjadwal",
+]
+
+
+class ChangeOut(BaseModel):
+    kunci: str
+    sku_id: str
+    jenis: ChangeKind
+    blok: int
+    filler_lama: str | None
+    filler_baru: str | None
+    mulai_lama: datetime | None
+    mulai_baru: datetime | None
+    geser_menit: int
+    pack: int
+
+
+class ProposalOut(BaseModel):
+    run_id: int
+    minggu: int
+    status: str
+    alasan: str
+    dibuat: datetime
+    ringkasan: str
+    perubahan: list[ChangeOut]
+    kpi_lama: dict[str, Any]
+    kpi_baru: dict[str, Any]
+
+
+class DowntimeReasonOut(BaseModel):
+    alasan: str
+    median_menit: int
+    p75_menit: int
+    kejadian: int
+
+
+class DowntimeReasonsOut(BaseModel):
+    """Pilihan alasan berhenti per aset + lama berhenti dari riwayat (acuan perkiraan selesai)."""
+
+    aset: str
+    jenis: str
+    alasan: list[DowntimeReasonOut]
+    default_menit: int
+
+
+class DowntimeIn(BaseModel):
+    aset: str = Field(min_length=2, max_length=20)  # mis. FL-05, ST-03, SFP-07, CON-014
+    alasan: str = Field(min_length=1, max_length=80)
+    mulai: datetime | None = None  # WIB; kosong = sekarang
+    perkiraan_selesai: datetime | None = None  # WIB; kosong = median riwayat alasan itu
+    catatan: str = Field(default="", max_length=300)
+
+
+class DowntimeDoneIn(BaseModel):
+    selesai: datetime | None = None  # WIB; kosong = sekarang
+
+
+class DowntimeOut(BaseModel):
+    id: int
+    minggu: int
+    aset: str
+    jenis: str
+    alasan: str
+    mulai: datetime
+    perkiraan_selesai: datetime
+    selesai: datetime | None
+    sumber_perkiraan: str
+    catatan: str
+    usulan_id: int | None
+
+
+class DowntimeResult(BaseModel):
+    """Downtime tersimpan + usulan susun ulang (None kalau belum ada jadwal / tidak perlu)."""
+
+    downtime: DowntimeOut
+    usulan: ProposalOut | None

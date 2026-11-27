@@ -10,8 +10,8 @@ import numpy as np
 from ortools.sat.python import cp_model
 from ortools.sat.python.cp_model_helper import CpSolverStatus
 
-from app.solver import checker
-from app.solver.greedy import (
+from app.solver.kampanye import checker
+from app.solver.kampanye.greedy import (
     campaign_end,
     checkpoints,
     compact,
@@ -22,7 +22,15 @@ from app.solver.greedy import (
     ordered_runs,
     remaining,
 )
-from app.solver.model import Campaign, PathSpec, Problem, SkuDemand, Solution, Supply, supply_at
+from app.solver.kampanye.model import (
+    Campaign,
+    PathSpec,
+    Problem,
+    SkuDemand,
+    Solution,
+    Supply,
+    supply_at,
+)
 
 # Tahap 1 menimbang 100 × pack/jam × ml/1000 per menit jalan = 6.000 per liter produk.
 PER_LITER = 6_000

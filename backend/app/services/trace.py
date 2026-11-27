@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
 from app.ml.predictor import Predictor
-from app.models.schedule import ScheduleVersion
+from app.models.schedule_version import ScheduleVersion
 from app.schemas.trace import CampaignTrace, SourceShare, TruckTrace, TruckUse
 from app.services import production, weekly
 from app.services.trucks import list_trips
-from app.solver.model import Campaign, Problem
+from app.solver.kampanye.model import Campaign, Problem
 
 STEP = 5  # menit
 
