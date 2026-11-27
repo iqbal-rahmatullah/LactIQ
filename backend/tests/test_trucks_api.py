@@ -258,9 +258,21 @@ def gelombang(n: int = 8) -> list[dict[str, object]]:
     return [row(i + 1, jam=f"06:{2 * i:02d}") for i in range(n)]
 
 
-def apply(client: TestClient, changes: list[tuple[str, str]]) -> object:
+def gelombang_besok() -> list[dict[str, object]]:
+    """Gelombang yang sama, sehari kemudian (2 Nov)."""
+    rows = gelombang()
+    for r in rows:
+        r["eta_delivery_note"] += pd.Timedelta(days=1)  # type: ignore[operator]
+        r["planned_departure_time"] += pd.Timedelta(days=1)  # type: ignore[operator]
+    return rows
+
+
+def apply(
+    client: TestClient, changes: list[tuple[str, str]], sekarang: str | None = None
+) -> object:
     body = [{"delivery_id": i, "planned_departure_time": jam} for i, jam in changes]
-    return client.post(PLAN + "/apply", json={"perubahan": body})
+    params = {"sekarang": sekarang} if sekarang else None
+    return client.post(PLAN + "/apply", json={"perubahan": body}, params=params)
 
 
 def test_usulan_jam_berangkat_supaya_bay_tidak_bentrok(client: TestClient) -> None:
@@ -399,13 +411,29 @@ def test_usulan_untuk_hari_tanpa_truk(client: TestClient) -> None:
     assert (plan["truk"], plan["bentrok"], plan["sisa_bentrok"], plan["geser"]) == (0, 0, 0, [])
 
 
+def test_hari_kosong_di_sebelah_hari_bertruk(client: TestClient) -> None:
+    upload(client, gelombang_besok())  # 1 Nov kosong; truk 2 Nov hanya konteks
+    r = client.get(PLAN, params=DAY)
+    assert r.status_code == 200, r.text
+    assert (r.json()["truk"], r.json()["susu_siap_geser_mnt"], r.json()["geser"]) == (0, 0, [])
+
+
+def test_rentang_terbalik_ditolak(client: TestClient) -> None:
+    r = client.get(PLAN, params={"mulai": "2026-11-02", "sampai": "2026-11-01"})
+    assert r.status_code == 422
+
+
+def test_jadwal_yang_sudah_lewat_jam_sekarang_tidak_bisa_diterapkan(client: TestClient) -> None:
+    upload(client, gelombang())  # jadwal berangkat truk 5: 04.38 WIB
+    g = client.get(PLAN, params=DAY).json()["geser"][0]
+    change = [(g["delivery_id"], g["berangkat_baru"])]
+    assert apply(client, change, sekarang="2026-11-01T05:00:00+07:00").status_code == 409
+    assert trips_of(client)[g["delivery_id"]]["berangkat_awal"] is None  # tidak tersimpan
+    assert apply(client, change, sekarang="2026-11-01T04:00:00+07:00").status_code == 200
+
+
 def test_truk_di_luar_rentang_tidak_digeser(client: TestClient) -> None:
-    besok = []
-    for r in gelombang():  # gelombang yang sama, sehari kemudian (2 Nov)
-        r["eta_delivery_note"] += pd.Timedelta(days=1)  # type: ignore[operator]
-        r["planned_departure_time"] += pd.Timedelta(days=1)  # type: ignore[operator]
-        besok.append(r)
-    upload(client, [row(20), *besok])
+    upload(client, [row(20), *gelombang_besok()])
     plan = client.get(PLAN, params=DAY).json()  # hanya 1 Nov
     assert (plan["truk"], plan["bentrok"], plan["geser"]) == (1, 0, [])
     assert (

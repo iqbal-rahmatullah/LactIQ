@@ -88,7 +88,13 @@ def bay_plan(
     now: datetime | None = None,
 ) -> BayPlanOut:
     """Usulan jam berangkat baru untuk hari produksi `first`..`last` (konteks ±1 hari)."""
+    if last < first:
+        raise Invalid("Tanggal sampai tidak boleh sebelum tanggal mulai")
     trips = trips_around(session, first, last)
+    inside = np.array(
+        [first <= production_day(utc_to_wib(t.eta_delivery_note)) <= last for t in trips],
+        dtype=bool,
+    )
     empty = BayPlanOut(
         mulai=first,
         sampai=last,
@@ -101,11 +107,8 @@ def bay_plan(
         tidak_bisa_digeser=[],
         geser=[],
     )
-    if not trips:
+    if not inside.any():  # truk hari tetangga hanya konteks
         return empty
-    inside = np.array(
-        [first <= production_day(utc_to_wib(t.eta_delivery_note)) <= last for t in trips]
-    )
     movable = inside & np.array([can_shift(t, now) for t in trips])
     shift, before, after = shift_until_free(
         frame_of(trips),
@@ -159,11 +162,12 @@ def _minute(dt: datetime) -> datetime:
     return dt.replace(second=0, microsecond=0)
 
 
-def apply_shifts(session: Session, changes: list[BayShiftIn]) -> int:
+def apply_shifts(session: Session, changes: list[BayShiftIn], now: datetime | None = None) -> int:
     """Simpan jam berangkat baru (ETA surat jalan ikut bergeser). Semua atau tidak sama sekali.
 
     Hanya boleh mundur dari jadwal awal (sebelum digeser LactIQ); kembali ke jadwal awal =
-    batal geser. Truk yang sudah berangkat tidak bisa diubah.
+    batal geser. Truk yang sudah berangkat (atau jadwal berangkatnya lewat `now`) tidak bisa
+    diubah.
     """
     ids = [c.delivery_id for c in changes]
     if len(set(ids)) != len(ids):
@@ -177,8 +181,11 @@ def apply_shifts(session: Session, changes: list[BayShiftIn]) -> int:
         t = trips.get(c.delivery_id)
         if t is None:
             raise NotFound(f"Truk {c.delivery_id} tidak ada")
-        if not can_shift(t, None):
-            raise Conflict(f"{t.delivery_id} sudah berangkat atau tidak datang, jamnya tetap")
+        if not can_shift(t, now):
+            raise Conflict(
+                f"{t.delivery_id} sudah berangkat, tidak datang, atau jam berangkatnya sudah"
+                " lewat. Jamnya tetap."
+            )
         start = t.original_departure_time or t.planned_departure_time
         new = wib_to_utc(c.planned_departure_time)
         if _minute(new) < _minute(start):

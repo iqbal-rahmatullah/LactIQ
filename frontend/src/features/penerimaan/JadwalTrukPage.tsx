@@ -9,6 +9,7 @@ import { api, errorText, type BayPlan, type RowError, type Trip } from '@/lib/ap
 import { cn } from '@/lib/cn'
 import { addDays, hariLabel, jamWib, num } from '@/lib/format'
 import { DEMO_DAY } from '@/mocks/plant'
+import { useClock } from '@/stores/clock'
 import { useToast } from '@/stores/toast'
 import { BayPlanDialog } from './BayPlanDialog'
 import { bayClash, bayWait, durasi, productionDay, shiftedBy } from './bayPlan'
@@ -55,7 +56,7 @@ function TripCard({ t }: { t: Trip }) {
       {wait !== null && wait >= 1 && (
         <span className="inline-flex w-fit items-center gap-1 rounded-md bg-warn-soft px-1.5 py-0.5 text-[10px] font-bold text-warn">
           <Hourglass className="size-2.5" aria-hidden />
-          Antre bay ≈ {durasi(wait)}
+          Antre bay ≈ {durasi(Math.round(wait))}
         </span>
       )}
     </div>
@@ -72,10 +73,12 @@ export function JadwalTrukPage() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(mulai, i))
   const clash = bayClash(trips)
 
-  /** Usulan jam berangkat supaya bay tidak bentrok; `quiet` = jangan buka dialog kalau aman. */
+  /** Usulan jam berangkat supaya bay tidak bentrok; `quiet` = jangan buka dialog kalau aman.
+   *  Jam demo dikirim: truk yang jadwal berangkatnya sudah lewat tidak ikut digeser. */
   async function checkBays(from: string, to: string, quiet = false) {
     setChecking(true)
-    const res = await api.GET('/api/truck-schedule/bay-plan', { params: { query: { mulai: from, sampai: to } } }).catch(() => null)
+    const query = { mulai: from, sampai: to, sekarang: useClock.getState().iso }
+    const res = await api.GET('/api/truck-schedule/bay-plan', { params: { query } }).catch(() => null)
     setChecking(false)
     if (!res?.data) return push(`Antre bay belum bisa dicek: ${errorText(res?.error)}`, 'danger')
     if (quiet && !res.data.bentrok) return push(`Tidak ada truk yang antre bay (${num(res.data.truk)} truk dicek).`, 'ok')

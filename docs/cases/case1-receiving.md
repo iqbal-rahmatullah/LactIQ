@@ -4,7 +4,7 @@ Ringkasan hasil diskusi receiving. Jadwal produksi: [case2-jadwal-produksi.md](c
 
 ## Inti dalam 5 poin
 
-1. **Jadwal truk dari industri itu tetap.** LactIQ tidak memajukan atau memundurkan truk. **Jadwal produksi yang menyesuaikan** dengan kedatangan susu.
+1. **Jadwal truk dari industri dipakai apa adanya; LactIQ tidak memajukan truk.** Satu pengecualian (saran mentor): truk yang belum berangkat boleh **dimundurkan** supaya tidak antre bay, setelah PPIC menyetujui (lihat [Atur jam berangkat](#atur-jam-berangkat-supaya-bay-tidak-bentrok)). Selebihnya **jadwal produksi yang menyesuaikan** dengan kedatangan susu.
 2. **LactIQ memperkirakan kapan susu tiap truk siap dipakai**, dari kebiasaan nyata di data riwayat (truk rata-rata tiba ±1 jam setelah ETA surat jalan).
 3. **Telat biasa tidak perlu ditangani**: selalu tertutup stok susu yang ada.
 4. **Yang ditangani hanya kasus di luar perkiraan**: lab tidak lolos, truk tidak datang / terlambat jauh, susu seminggu kurang. Akibatnya order **mundur**. Kebalikannya, truk datang lebih awal bisa membuat order **maju**.
@@ -86,14 +86,14 @@ Contoh FARM-01:
 1. Perkiraan tiap truk memakai mesin yang sama dengan halaman Jadwal truk (ML per tahap + simulasi antrean, mode rencana).
 2. Truk yang diperkirakan antre bay ≥ 1 menit dimundurkan sebesar antre bay + antre timbangan/titik sampel, supaya lolos lab tepat saat bay kosong.
 3. Dihitung ulang sampai tidak ada yang antre. Urutan masuk bay tetap (lolos lab duluan masuk duluan), jadi geser ini yang terkecil dan jam masuk bay serta susu siap praktis tidak berubah.
-4. Truk yang sudah berangkat atau tidak datang tidak digeser.
+4. Truk yang sudah berangkat, tidak datang, atau jam berangkatnya sudah lewat (jam sekarang; di demo = jam demo) tidak digeser. Aturan ini dicek lagi saat **Terapkan**.
 
 **Di aplikasi (Jadwal truk):**
 - Setelah upload, kalau ada yang bentrok, usulan untuk seluruh rentang file langsung tampil. Setiap minggu juga punya banner antre bay dan tombol **Atur jam berangkat**.
 - PPIC boleh menghapus centang atau mengubah jam per truk, lalu **Terapkan**. Jam berangkat dan ETA surat jalan bergeser bersama.
 - Kartu truk menampilkan "Berangkat 04.06 (mundur 23 mnt)" dan "Antre bay ≈ X mnt".
 - Jam hanya boleh mundur dari jadwal awal. Mengembalikan ke jadwal awal = batal geser.
-- API: `GET /api/truck-schedule/bay-plan?mulai&sampai[&sekarang]` (usulan, belum mengubah apa pun) dan `POST /api/truck-schedule/bay-plan/apply`.
+- API: `GET /api/truck-schedule/bay-plan?mulai&sampai[&sekarang]` (usulan, belum mengubah apa pun) dan `POST /api/truck-schedule/bay-plan/apply[?sekarang]`. Halaman mengirim jam demo sebagai `sekarang`.
 
 **Hasil (model ML asli, mode rencana):**
 
@@ -101,6 +101,8 @@ Contoh FARM-01:
 |---|---|---|---|---|---|---|
 | `jadwal_truk_november.xlsx` | 960 | 0 truk | 0 | 0 | — | tetap |
 | `jadwal_truk_november_padat.xlsx` | 1.491 | 847 truk · 777 jam | 0 | 848 | 56 · 119 · 215 mnt | rata-rata +1,6 mnt |
+
+Angka di atas = upload sebelum bulan berjalan (semua truk belum berangkat). Di demo, jam demo Rabu 11 Nov 10.30: upload file padat memundurkan 532 truk. 520 truk yang antre di 12–30 Nov menjadi 0, sedangkan 316 truk sebelum jam demo tetap antre karena jam berangkatnya sudah lewat. Susu siap rata-rata +1,0 mnt.
 
 **Batas yang perlu diketahui:** di riwayat, jam berangkat asli meleset −15 sampai +100 menit dari rencana. Cek cepat pada Mei–Okt (tiap truk tetap memakai telat dan lama tahap aslinya): antre bay turun dari 22 ke 6 menit, tetapi susu siap rata-rata +19 menit karena bay kadang menunggu truk. Ini harga yang dipilih (antre di pabrik lebih dihindari). Saat hari H, usulan bisa dihitung ulang; truk yang sudah berangkat tidak ikut digeser.
 

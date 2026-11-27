@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, type BayPlan, type Trip } from '@/lib/api'
+import { useClock } from '@/stores/clock'
 import { useToast } from '@/stores/toast'
 import { JadwalTrukPage } from './JadwalTrukPage'
 
@@ -65,11 +66,12 @@ describe('Jadwal truk: antre bay', () => {
     expect(screen.getByText('Berangkat 05.11 (mundur 33 mnt)')).toBeInTheDocument()
   })
 
-  it('tombol Atur jam berangkat meminta usulan untuk minggu yang tampil', async () => {
+  it('tombol Atur jam berangkat meminta usulan untuk minggu yang tampil, dengan jam demo sekarang', async () => {
     const get = vi.spyOn(api, 'GET').mockResolvedValue({ data: plan({ sampai: '2026-11-07', bentrok: 1, antre_mnt: 25 }), response: new Response() } as never)
     renderPage([trip('FUT-RDLV-00005', { masuk_bay: at('2026-11-01T01:26:00Z') })])
     await userEvent.click(await screen.findByRole('button', { name: /Atur jam berangkat/ }))
-    expect(get).toHaveBeenCalledWith('/api/truck-schedule/bay-plan', { params: { query: { mulai: '2026-11-01', sampai: '2026-11-07' } } })
+    const sekarang = useClock.getState().iso // truk yang jadwal berangkatnya sudah lewat tidak digeser
+    expect(get).toHaveBeenCalledWith('/api/truck-schedule/bay-plan', { params: { query: { mulai: '2026-11-01', sampai: '2026-11-07', sekarang } } })
     expect(await screen.findByText('Atur jam berangkat supaya bay tidak bentrok')).toBeInTheDocument()
   })
 
@@ -83,7 +85,8 @@ describe('Jadwal truk: antre bay', () => {
     await screen.findByText(/Upload Excel jadwal truk sebulan/)
     await uploadFile()
     expect(await screen.findByText('Atur jam berangkat supaya bay tidak bentrok')).toBeInTheDocument()
-    expect(get).toHaveBeenCalledWith('/api/truck-schedule/bay-plan', { params: { query: { mulai: '2026-11-01', sampai: '2026-11-30' } } })
+    const sekarang = useClock.getState().iso
+    expect(get).toHaveBeenCalledWith('/api/truck-schedule/bay-plan', { params: { query: { mulai: '2026-11-01', sampai: '2026-11-30', sekarang } } })
   })
 
   it('setelah upload, cukup pesan singkat kalau tidak ada yang bentrok', async () => {

@@ -26,6 +26,19 @@ describe('antre bay di jadwal truk', () => {
     expect(shiftedBy(trip({ berangkat_awal: '2026-11-10T20:48:00Z' }))).toBe(45)
   })
 
+  it('menit geser sama dengan selisih jam yang tampil (detik file mitra diabaikan)', () => {
+    // jadwal awal 04.06.52 (tampil 04.06), PPIC mengetik 04.20 → mundur 14 mnt, bukan 13
+    expect(shiftedBy(trip({ berangkat_awal: '2026-11-10T21:06:52.235Z', planned_departure_time: '2026-11-10T21:20:00Z' }))).toBe(14)
+  })
+
+  it('antre di bawah 1 menit tidak dihitung, sama dengan backend (jam asli bisa berdetik)', () => {
+    const trips = [
+      trip({ lab_lolos: at('2026-11-11T01:01:20Z', true), masuk_bay: at('2026-11-11T01:02:00Z') }), // 40 detik
+      trip({ lab_lolos: at('2026-11-11T01:00:30Z', true), masuk_bay: at('2026-11-11T01:02:00Z') }), // 1,5 mnt
+    ]
+    expect(bayClash(trips)).toEqual({ truk: 1, menit: 2, digeser: 0 })
+  })
+
   it('meringkas truk yang antre ≥ 1 menit dan yang sudah digeser', () => {
     const trips = [
       trip(),

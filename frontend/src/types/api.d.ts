@@ -79,6 +79,8 @@ export interface paths {
         /**
          * Apply Bay Plan
          * @description Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur.
+         *
+         *     `sekarang` = jam (demo) saat ini: truk yang jadwal berangkatnya sudah lewat ditolak.
          */
         post: operations["apply_bay_plan_api_truck_schedule_bay_plan_apply_post"];
         delete?: never;
@@ -1537,7 +1539,9 @@ export interface operations {
     };
     apply_bay_plan_api_truck_schedule_bay_plan_apply_post: {
         parameters: {
-            query?: never;
+            query?: {
+                sekarang?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

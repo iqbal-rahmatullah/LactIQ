@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/primitives'
 import { api, errorText, type BayPlan } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { hariLabel, jamWib, num, wibInput, wibIso } from '@/lib/format'
+import { useClock } from '@/stores/clock'
 import { useToast } from '@/stores/toast'
 import { changesToApply, durasi, minutesBetween, productionDay } from './bayPlan'
 
@@ -24,7 +25,9 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub: 
 /** Usulan LactIQ: truk yang belum berangkat dimundurkan supaya tiba tepat saat bay kosong. */
 export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onClose: () => void; onApplied: () => void }) {
   const push = useToast((s) => s.push)
-  const rows = plan.geser
+  // Urut jam tiba baru: digeser bisa menyalip truk lain dan pindah hari produksi (06.00).
+  const rows = [...plan.geser].sort((a, b) => Date.parse(a.eta_baru) - Date.parse(b.eta_baru))
+  const stuck = plan.tidak_bisa_digeser
   const [picked, setPicked] = useState(() => new Set(rows.map((g) => g.delivery_id)))
   const [edited, setEdited] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -41,10 +44,15 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
   async function save() {
     setSaving(true)
     setError(null)
-    const r = await api.POST('/api/truck-schedule/bay-plan/apply', { body: { perubahan: changesToApply(rows, picked, edited) } }).catch(() => null)
+    const r = await api
+      .POST('/api/truck-schedule/bay-plan/apply', {
+        params: { query: { sekarang: useClock.getState().iso } },
+        body: { perubahan: changesToApply(rows, picked, edited) },
+      })
+      .catch(() => null)
     setSaving(false)
     if (!r?.data) return setError(errorText(r?.error))
-    push(`${num(r.data.jumlah)} truk berangkat lebih lambat. Perkiraan antre bay dihitung ulang.`, 'ok')
+    push(`Jam berangkat ${num(r.data.jumlah)} truk diperbarui. Perkiraan antre bay dihitung ulang.`, 'ok')
     onApplied()
   }
 
@@ -100,10 +108,11 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
             tone="bg-bg"
           />
         </div>
-        {plan.tidak_bisa_digeser.length > 0 && (
+        {stuck.length > 0 && (
           <p className="flex items-start gap-2 rounded-2xl bg-warn-soft p-3.5 text-[13px] font-semibold text-warn">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {num(plan.tidak_bisa_digeser.length)} truk tetap antre karena sudah berangkat: {plan.tidak_bisa_digeser.join(', ')}.
+            {num(stuck.length)} truk tetap antre karena sudah berangkat atau jam berangkatnya sudah lewat: {stuck.slice(0, 5).join(', ')}
+            {stuck.length > 5 && `, dan ${num(stuck.length - 5)} lainnya`}.
           </p>
         )}
         {rows.length > 0 && (
@@ -193,7 +202,7 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
         {!rows.length && (
           <p className="text-[13px] text-muted">
             {plan.bentrok
-              ? 'Tidak ada truk yang bisa dimundurkan: semua truk yang antre sudah berangkat.'
+              ? 'Tidak ada truk yang bisa dimundurkan: semua truk yang antre sudah berangkat atau jam berangkatnya sudah lewat.'
               : 'Tidak ada truk yang antre bay. Jadwal sudah aman.'}
           </p>
         )}

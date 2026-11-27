@@ -55,9 +55,15 @@ def get_bay_plan(
 
 
 @router.post("/truck-schedule/bay-plan/apply")
-def apply_bay_plan(body: BayApplyIn, session: SessionDep) -> BayApplyResult:
-    """Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur."""
-    return BayApplyResult(jumlah=apply_shifts(session, body.perubahan))
+def apply_bay_plan(
+    body: BayApplyIn, session: SessionDep, sekarang: datetime | None = None
+) -> BayApplyResult:
+    """Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur.
+
+    `sekarang` = jam (demo) saat ini: truk yang jadwal berangkatnya sudah lewat ditolak.
+    """
+    now = None if sekarang is None else wib_to_utc(sekarang)
+    return BayApplyResult(jumlah=apply_shifts(session, body.perubahan, now))
 
 
 @router.get("/truck-trips")

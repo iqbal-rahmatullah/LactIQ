@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, type BayPlan, type BayShift } from '@/lib/api'
+import { useClock } from '@/stores/clock'
 import { useToast } from '@/stores/toast'
 import { BayPlanDialog } from './BayPlanDialog'
 
@@ -62,10 +63,11 @@ describe('Dialog atur jam berangkat', () => {
     expect(screen.getByText('Mundur 52 mnt')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Terapkan 1 jam baru/ }))
     expect(post).toHaveBeenCalledWith('/api/truck-schedule/bay-plan/apply', {
+      params: { query: { sekarang: useClock.getState().iso } }, // ditolak kalau jadwal berangkatnya sudah lewat
       body: { perubahan: [{ delivery_id: 'FUT-RDLV-00005', planned_departure_time: '2026-11-01T05:30:00+07:00' }] },
     })
     expect(onApplied).toHaveBeenCalledOnce()
-    expect(useToast.getState().toasts.at(-1)?.text).toMatch(/^1 truk berangkat lebih lambat/)
+    expect(useToast.getState().toasts.at(-1)?.text).toMatch(/^Jam berangkat 1 truk diperbarui/)
   })
 
   it('menampilkan alasan dari server dan tidak menutup dialog kalau ditolak', async () => {
@@ -104,8 +106,25 @@ describe('Dialog atur jam berangkat', () => {
     render(
       <BayPlanDialog plan={plan({ bentrok: 1, sisa_bentrok: 1, geser: [], tidak_bisa_digeser: ['FUT-RDLV-00005'] })} onClose={() => {}} onApplied={() => {}} />,
     )
-    expect(screen.getByText(/1 truk tetap antre karena sudah berangkat: FUT-RDLV-00005/)).toBeInTheDocument()
+    expect(screen.getByText(/1 truk tetap antre karena sudah berangkat atau jam berangkatnya sudah lewat: FUT-RDLV-00005\./)).toBeInTheDocument()
     expect(screen.getByText('Tutup', { selector: 'footer button' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Terapkan/ })).not.toBeInTheDocument()
+  })
+
+  it('daftar truk yang tidak bisa digeser dipendekkan kalau panjang', () => {
+    const ids = Array.from({ length: 7 }, (_, i) => `FUT-RDLV-0000${i + 1}`)
+    render(<BayPlanDialog plan={plan({ geser: [], tidak_bisa_digeser: ids })} onClose={() => {}} onApplied={() => {}} />)
+    expect(
+      screen.getByText(/7 truk tetap antre .*: FUT-RDLV-00001, FUT-RDLV-00002, FUT-RDLV-00003, FUT-RDLV-00004, FUT-RDLV-00005, dan 2 lainnya\./),
+    ).toBeInTheDocument()
+  })
+
+  it('baris diurutkan per jam tiba baru, jadi judul hari tidak muncul dua kali', () => {
+    const row = (id: string, eta_baru: string) => ({ ...geser(id, '2026-11-01T19:00:00Z', '2026-11-01T19:30:00Z', 10), eta_baru })
+    // urutan ETA awal X, A, B; sesudah digeser A (06.20 WIB 2 Nov) tiba setelah B (05.55, masih hari 1 Nov)
+    const rows = [row('X', '2026-11-01T21:00:00Z'), row('A', '2026-11-01T23:20:00Z'), row('B', '2026-11-01T22:55:00Z')]
+    render(<BayPlanDialog plan={plan({ geser: rows })} onClose={() => {}} onApplied={() => {}} />)
+    expect(document.querySelectorAll('tbody th')).toHaveLength(2) // 1 Nov, 2 Nov
+    expect(screen.getAllByLabelText(/^Geser /).map((el) => el.getAttribute('aria-label'))).toEqual(['Geser X', 'Geser B', 'Geser A'])
   })
 })

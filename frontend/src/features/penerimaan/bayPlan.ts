@@ -5,11 +5,13 @@ const isoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
 /** Hari produksi (mulai 06.00 WIB) dari ETA surat jalan, sama dengan backend. */
 export const productionDay = (iso: string) => isoDay.format(new Date(new Date(iso).getTime() - 6 * 3_600_000))
 
-export const minutesBetween = (from: string, to: string) => Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60_000)
+const minuteOf = (iso: string) => Math.floor(new Date(iso).getTime() / 60_000)
+/** Selisih menit jam yang tampil (detik diabaikan, sama seperti jamWib). */
+export const minutesBetween = (from: string, to: string) => minuteOf(to) - minuteOf(from)
 
-/** Menit antre bay (lolos lab → masuk bay); null kalau truk tidak ke bay. */
+/** Menit antre bay (lolos lab → masuk bay), belum dibulatkan seperti di backend; null kalau truk tidak ke bay. */
 export function bayWait(t: Trip): number | null {
-  return t.lab_lolos.jam && t.masuk_bay.jam ? minutesBetween(t.lab_lolos.jam, t.masuk_bay.jam) : null
+  return t.lab_lolos.jam && t.masuk_bay.jam ? (new Date(t.masuk_bay.jam).getTime() - new Date(t.lab_lolos.jam).getTime()) / 60_000 : null
 }
 
 /** Menit jam berangkat dimundurkan dari jadwal awal; null kalau tidak digeser. */
@@ -18,7 +20,7 @@ export const shiftedBy = (t: Trip) => (t.berangkat_awal ? minutesBetween(t.beran
 /** Truk yang antre bay ≥ 1 menit (jumlah + total menit) dan truk yang sudah digeser. */
 export function bayClash(trips: Trip[]) {
   const waits = trips.map(bayWait).filter((w): w is number => w !== null && w >= 1)
-  return { truk: waits.length, menit: waits.reduce((a, w) => a + w, 0), digeser: trips.filter((t) => t.berangkat_awal).length }
+  return { truk: waits.length, menit: Math.round(waits.reduce((a, w) => a + w, 0)), digeser: trips.filter((t) => t.berangkat_awal).length }
 }
 
 /** Isi "terapkan": jam usulan LactIQ, atau jam ubahan PPIC (isian WIB), untuk truk yang dicentang. */
