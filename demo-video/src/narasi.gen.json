@@ -1,0 +1,267 @@
+{
+ "cfg": [
+  {
+   "text": "Sebelum mulai, mesin dan pipa pabrik cukup digambar sekali di LactIQ.",
+   "file": "vo/cfg_1.wav",
+   "dur": 4.806
+  },
+  {
+   "text": "Mesin baru tinggal diseret dari katalog ke kanvas.",
+   "file": "vo/cfg_2.wav",
+   "dur": 3.167
+  },
+  {
+   "text": "Saat disimpan, LactIQ langsung memvalidasi: mesin yang belum tersambung pipa ditolak.",
+   "file": "vo/cfg_3.wav",
+   "dur": 5.79
+  },
+  {
+   "text": "Sambungkan pipanya, lalu lengkapi parameter yang wajib diisi.",
+   "file": "vo/cfg_4.wav",
+   "dur": 4.026
+  },
+  {
+   "text": "Setelah lolos validasi, data mesin baru langsung dipakai penjadwal.",
+   "file": "vo/cfg_5.wav",
+   "dur": 4.548
+  }
+ ],
+ "s2": [
+  {
+   "text": "Pagi ini Pak Suroto tidak perlu membuka banyak file.",
+   "file": "vo/s2_1.wav",
+   "dur": 3.521
+  },
+  {
+   "text": "Satu layar menunjukkan target minggu ini, cukup tidaknya susu, truk hari ini, dan produksi yang sedang jalan.",
+   "file": "vo/s2_2.wav",
+   "dur": 7.575
+  },
+  {
+   "text": "Yang perlu perhatian langsung terlihat, misalnya truk yang belum juga tiba.",
+   "file": "vo/s2_3.wav",
+   "dur": 4.52
+  }
+ ],
+ "s3": [
+  {
+   "text": "Pak Suroto mengunggah jadwal truk sebulan dari mitra, apa adanya.",
+   "file": "vo/s3_1.wav",
+   "dur": 4.155
+  },
+  {
+   "text": "Untuk setiap truk, LactIQ langsung memperkirakan kapan tiba, kapan susunya siap, dan siapa yang akan antre di bay.",
+   "file": "vo/s3_2.wav",
+   "dur": 8.137
+  },
+  {
+   "text": "Lalu LactIQ mengusulkan jam berangkat baru.",
+   "file": "vo/s3_3.wav",
+   "dur": 2.904
+  },
+  {
+   "text": "Truk dimajukan ke jam yang bay-nya masih kosong, atau dimundurkan dari jam ramai, supaya tiba tepat saat bay kosong.",
+   "file": "vo/s3_4.wav",
+   "dur": 8.247
+  },
+  {
+   "text": "Truk yang sudah berangkat tidak disentuh.",
+   "file": "vo/s3_5.wav",
+   "dur": 2.23
+  },
+  {
+   "text": "Pak Suroto tinggal memeriksa, mengubah kalau perlu, lalu menerapkan.",
+   "file": "vo/s3_6.wav",
+   "dur": 4.318
+  }
+ ],
+ "s4": [
+  {
+   "text": "Bagaimana kalau target minggu depan naik?",
+   "file": "vo/s4_1.wav",
+   "dur": 2.543
+  },
+  {
+   "text": "Begitu file target diunggah, LactIQ membandingkan kebutuhan susu dengan susu yang akan datang, dan susunya ternyata kurang.",
+   "file": "vo/s4_2.wav",
+   "dur": 8.504
+  },
+  {
+   "text": "Pak Suroto diberi tiga pilihan beserta dampaknya: minta truk tambahan di jam paling sepi, mundurkan sebagian order, atau kurangi target secara rata.",
+   "file": "vo/s4_3.wav",
+   "dur": 9.863
+  },
+  {
+   "text": "Ia memilih tambah truk.",
+   "file": "vo/s4_4.wav",
+   "dur": 1.429
+  },
+  {
+   "text": "Susu kembali cukup, dan truk barunya langsung masuk jadwal.",
+   "file": "vo/s4_5.wav",
+   "dur": 3.997
+  }
+ ],
+ "s5": [
+  {
+   "text": "Dulu jadwal disusun sel demi sel di Excel.",
+   "file": "vo/s5_1.wav",
+   "dur": 2.629
+  },
+  {
+   "text": "Sekarang Pak Suroto cukup menekan Susun.",
+   "file": "vo/s5_2.wav",
+   "dur": 2.628
+  },
+  {
+   "text": "LactIQ menyusun kampanye produksi per jalur, dari sterilizer, aseptic tank, sampai filler, lengkap dengan CIP, dan hanya memakai susu yang sudah siap.",
+   "file": "vo/s5_3.wav",
+   "dur": 10.598
+  },
+  {
+   "text": "Kalau ingin menggeser secara manual, setiap geseran langsung diperiksa aturan.",
+   "file": "vo/s5_4.wav",
+   "dur": 4.858
+  },
+  {
+   "text": "Di sini thermizer bentrok, jadi tidak bisa diusulkan.",
+   "file": "vo/s5_5.wav",
+   "dur": 3.49
+  },
+  {
+   "text": "Jadwal baru berlaku setelah disetujui.",
+   "file": "vo/s5_6.wav",
+   "dur": 2.552
+  }
+ ],
+ "s6": [
+  {
+   "text": "Jadwal yang berlaku langsung tampil sebagai peta mesin dan pipa:",
+   "file": "vo/s6_1.wav",
+   "dur": 3.941
+  },
+  {
+   "text": "mesin mana yang jalan, kampanye apa yang diproses, dan jalurnya dari tangki sampai filler.",
+   "file": "vo/s6_2.wav",
+   "dur": 5.816
+  }
+ ],
+ "s7": [
+  {
+   "text": "Pada hari H, setiap truk punya perkiraan jam di sepuluh tahap, dari berangkat sampai timbang keluar.",
+   "file": "vo/s7_1.wav",
+   "dur": 6.524
+  },
+  {
+   "text": "Begitu petugas menekan tombol, jam asli menggantikan perkiraan, dan truk lain di belakangnya ikut dihitung ulang.",
+   "file": "vo/s7_2.wav",
+   "dur": 7.278
+  }
+ ],
+ "s8": [
+  {
+   "text": "Setiap kejadian langsung menjadi usulan jadwal.",
+   "file": "vo/s8_1.wav",
+   "dur": 3.114
+  },
+  {
+   "text": "Jadwal yang berlaku tidak berubah sampai disetujui.",
+   "file": "vo/s8_2.wav",
+   "dur": 3.177
+  },
+  {
+   "text": "Truk ini baru berangkat, terlambat berjam-jam.",
+   "file": "vo/s8_3.wav",
+   "dur": 2.969
+  },
+  {
+   "text": "LactIQ menghitung ulang jam tiba dan jam susu siap, mengecek dampaknya ke produksi, lalu menyusun usulan.",
+   "file": "vo/s8_4.wav",
+   "dur": 7.171
+  },
+  {
+   "text": "Hanya bagian jadwal yang belum berjalan yang digeser.",
+   "file": "vo/s8_5.wav",
+   "dur": 3.178
+  },
+  {
+   "text": "Kalau truk tidak datang, susunya langsung keluar dari hitungan minggu ini, dan jadwal ikut disesuaikan.",
+   "file": "vo/s8_6.wav",
+   "dur": 6.69
+  },
+  {
+   "text": "Hasil lab tidak lolos?",
+   "file": "vo/s8_7.wav",
+   "dur": 1.505
+  },
+  {
+   "text": "Susunya tidak dibongkar, pasokan dihitung ulang, dan usulan jadwal muncul di halaman yang sama.",
+   "file": "vo/s8_8.wav",
+   "dur": 6.215
+  },
+  {
+   "text": "Mesin filler berhenti.",
+   "file": "vo/s8_9.wav",
+   "dur": 1.239
+  },
+  {
+   "text": "Pak Suroto tidak perlu merevisi Excel lagi.",
+   "file": "vo/s8_10.wav",
+   "dur": 2.76
+  },
+  {
+   "text": "Ia cukup memilih alasannya; LactIQ memperkirakan lama berhenti dari riwayat, lalu menyusun ulang.",
+   "file": "vo/s8_11.wav",
+   "dur": 6.804
+  },
+  {
+   "text": "Potongan yang sedang jalan dijeda, yang belum mulai dipindah ke filler lain.",
+   "file": "vo/s8_12.wav",
+   "dur": 4.384
+  },
+  {
+   "text": "Pipa juga bisa ditandai berhenti.",
+   "file": "vo/s8_13.wav",
+   "dur": 2.071
+  }
+ ],
+ "s9": [
+  {
+   "text": "Susu yang selesai dipompa dicatat ke tangki tujuannya, jadi isi dan umur susu tiap tangki selalu terlihat.",
+   "file": "vo/s9_1.wav",
+   "dur": 6.95
+  },
+  {
+   "text": "Kalau ada masalah mutu, LactIQ menelusuri ke dua arah:",
+   "file": "vo/s9_2.wav",
+   "dur": 3.896
+  },
+  {
+   "text": "produk ini berasal dari truk mana, dan susu dari truk ini terpakai di kampanye mana.",
+   "file": "vo/s9_3.wav",
+   "dur": 5.576
+  },
+  {
+   "text": "Neraca menunjukkan aliran susu dari truk sampai filler.",
+   "file": "vo/s9_4.wav",
+   "dur": 3.625
+  }
+ ],
+ "s10": [
+  {
+   "text": "Dari jadwal truk, perkiraan setiap tahap, jadwal produksi, sampai usulan untuk setiap kejadian:",
+   "file": "vo/s10_1.wav",
+   "dur": 7.069
+  },
+  {
+   "text": "Pak Suroto yang memutuskan, LactIQ yang menghitung,",
+   "file": "vo/s10_2.wav",
+   "dur": 3.407
+  },
+  {
+   "text": "dan semuanya berjalan di server pabrik sendiri.",
+   "file": "vo/s10_3.wav",
+   "dur": 2.944
+  }
+ ]
+}

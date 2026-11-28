@@ -1,0 +1,71 @@
+{
+  "cfg": [
+    "Sebelum mulai, mesin dan pipa pabrik cukup digambar sekali di LactIQ.",
+    "Mesin baru tinggal diseret dari katalog ke kanvas.",
+    "Saat disimpan, LactIQ langsung memvalidasi: mesin yang belum tersambung pipa ditolak.",
+    "Sambungkan pipanya, lalu lengkapi parameter yang wajib diisi.",
+    "Setelah lolos validasi, data mesin baru langsung dipakai penjadwal."
+  ],
+  "s2": [
+    "Pagi ini Pak Suroto tidak perlu membuka banyak file.",
+    "Satu layar menunjukkan target minggu ini, cukup tidaknya susu, truk hari ini, dan produksi yang sedang jalan.",
+    "Yang perlu perhatian langsung terlihat, misalnya truk yang belum juga tiba."
+  ],
+  "s3": [
+    "Pak Suroto mengunggah jadwal truk sebulan dari mitra, apa adanya.",
+    "Untuk setiap truk, LactIQ langsung memperkirakan kapan tiba, kapan susunya siap, dan siapa yang akan antre di bay.",
+    "Lalu LactIQ mengusulkan jam berangkat baru.",
+    "Truk dimajukan ke jam yang bay-nya masih kosong, atau dimundurkan dari jam ramai, supaya tiba tepat saat bay kosong.",
+    "Truk yang sudah berangkat tidak disentuh.",
+    "Pak Suroto tinggal memeriksa, mengubah kalau perlu, lalu menerapkan."
+  ],
+  "s4": [
+    "Bagaimana kalau target minggu depan naik?",
+    "Begitu file target diunggah, LactIQ membandingkan kebutuhan susu dengan susu yang akan datang, dan susunya ternyata kurang.",
+    "Pak Suroto diberi tiga pilihan beserta dampaknya: minta truk tambahan di jam paling sepi, mundurkan sebagian order, atau kurangi target secara rata.",
+    "Ia memilih tambah truk.",
+    "Susu kembali cukup, dan truk barunya langsung masuk jadwal."
+  ],
+  "s5": [
+    "Dulu jadwal disusun sel demi sel di Excel.",
+    "Sekarang Pak Suroto cukup menekan Susun.",
+    "LactIQ menyusun kampanye produksi per jalur, dari sterilizer, aseptic tank, sampai filler, lengkap dengan CIP, dan hanya memakai susu yang sudah siap.",
+    "Kalau ingin menggeser secara manual, setiap geseran langsung diperiksa aturan.",
+    "Di sini thermizer bentrok, jadi tidak bisa diusulkan.",
+    "Jadwal baru berlaku setelah disetujui."
+  ],
+  "s6": [
+    "Jadwal yang berlaku langsung tampil sebagai peta mesin dan pipa:",
+    "mesin mana yang jalan, kampanye apa yang diproses, dan jalurnya dari tangki sampai filler."
+  ],
+  "s7": [
+    "Pada hari H, setiap truk punya perkiraan jam di sepuluh tahap, dari berangkat sampai timbang keluar.",
+    "Begitu petugas menekan tombol, jam asli menggantikan perkiraan, dan truk lain di belakangnya ikut dihitung ulang."
+  ],
+  "s8": [
+    "Setiap kejadian langsung menjadi usulan jadwal.",
+    "Jadwal yang berlaku tidak berubah sampai disetujui.",
+    "Truk ini baru berangkat, terlambat berjam-jam.",
+    "LactIQ menghitung ulang jam tiba dan jam susu siap, mengecek dampaknya ke produksi, lalu menyusun usulan.",
+    "Hanya bagian jadwal yang belum berjalan yang digeser.",
+    "Kalau truk tidak datang, susunya langsung keluar dari hitungan minggu ini, dan jadwal ikut disesuaikan.",
+    "Hasil lab tidak lolos?",
+    "Susunya tidak dibongkar, pasokan dihitung ulang, dan usulan jadwal muncul di halaman yang sama.",
+    "Mesin filler berhenti.",
+    "Pak Suroto tidak perlu merevisi Excel lagi.",
+    "Ia cukup memilih alasannya; LactIQ memperkirakan lama berhenti dari riwayat, lalu menyusun ulang.",
+    "Potongan yang sedang jalan dijeda, yang belum mulai dipindah ke filler lain.",
+    "Pipa juga bisa ditandai berhenti."
+  ],
+  "s9": [
+    "Susu yang selesai dipompa dicatat ke tangki tujuannya, jadi isi dan umur susu tiap tangki selalu terlihat.",
+    "Kalau ada masalah mutu, LactIQ menelusuri ke dua arah:",
+    "produk ini berasal dari truk mana, dan susu dari truk ini terpakai di kampanye mana.",
+    "Neraca menunjukkan aliran susu dari truk sampai filler."
+  ],
+  "s10": [
+    "Dari jadwal truk, perkiraan setiap tahap, jadwal produksi, sampai usulan untuk setiap kejadian:",
+    "Pak Suroto yang memutuskan, LactIQ yang menghitung,",
+    "dan semuanya berjalan di server pabrik sendiri."
+  ]
+}

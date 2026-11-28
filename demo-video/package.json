@@ -1,0 +1,26 @@
+{
+  "name": "lactiq-demo-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render:scene1": "remotion render src/index.ts Scene1 out/scene1_video.mp4 --codec h264 --crf 16 --muted && sh scripts/mix-scene1.sh",
+    "capture": "node scripts/capture.cjs beranda,jadwal,plan,blok,produksi,prep,hariini,whatif,hilir,akhir",
+    "narasi": "node scripts/narasi.mjs",
+    "render:full": "sh scripts/render-full.sh",
+    "capture:master": "node scripts/capture.cjs master"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.541",
+    "@remotion/fonts": "^4.0.541",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "remotion": "^4.0.541"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.8",
+    "puppeteer-core": "^24.43.1",
+    "typescript": "^5.9.3"
+  }
+}
