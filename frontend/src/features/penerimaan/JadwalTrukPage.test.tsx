@@ -35,6 +35,7 @@ const plan = (p: Partial<BayPlan> = {}): BayPlan => ({
   sisa_antre_mnt: 0,
   susu_siap_geser_mnt: 0,
   tidak_bisa_digeser: [],
+  batas_maju_mnt: 60,
   geser: [],
   ...p,
 })
@@ -57,6 +58,15 @@ describe('Jadwal truk: antre bay', () => {
     expect(await screen.findByText('1 truk diperkirakan antre bay minggu ini')).toBeInTheDocument()
     expect(screen.getByText(/Total 25 mnt menunggu bay di pabrik/)).toBeInTheDocument()
     expect(screen.getByText('Antre bay ≈ 25 mnt')).toBeInTheDocument()
+  })
+
+  it('truk yang dimajukan ke bay kosong diberi tanda maju', async () => {
+    renderPage([
+      trip('FUT-RDLV-00001', { planned_departure_time: '2026-10-31T21:18:00Z', berangkat_awal: '2026-10-31T21:38:00Z' }),
+      trip('FUT-RDLV-00005', { planned_departure_time: '2026-10-31T22:11:00Z', berangkat_awal: '2026-10-31T21:38:00Z' }),
+    ])
+    expect(await screen.findByText('1 truk berangkat lebih awal dan 1 truk lebih lambat dari jadwal awal supaya bay tidak bentrok.')).toBeInTheDocument()
+    expect(screen.getByText('Berangkat 04.18 (maju 20 mnt)')).toBeInTheDocument()
   })
 
   it('banner hijau kalau tidak ada yang antre; truk yang dimundurkan diberi tanda', async () => {

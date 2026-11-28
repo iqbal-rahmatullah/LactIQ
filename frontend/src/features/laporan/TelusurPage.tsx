@@ -1,6 +1,20 @@
 import { Fragment, useState } from 'react'
 import { useLoaderData, useNavigate } from 'react-router'
-import { ArrowRight, Boxes, CalendarClock, Check, Info, Layers, Lock, Package, ServerCrash, ShieldAlert, Timer, TrendingDown, type LucideIcon } from 'lucide-react'
+import {
+  ArrowRight,
+  Boxes,
+  CalendarClock,
+  Check,
+  Info,
+  Layers,
+  Lock,
+  Package,
+  ServerCrash,
+  ShieldAlert,
+  Timer,
+  TrendingDown,
+  type LucideIcon,
+} from 'lucide-react'
 import { Banner, ButtonLink, Card, CardTitle, Kpi, MachineImg, Pill, Progress, Segmented } from '@/components/ui/primitives'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { liquidColor } from '@/features/rencana/schedule'
@@ -13,6 +27,9 @@ import type { TelusurData } from './loaders'
 const dayTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const when = (iso: string) => dayTime.format(new Date(iso)).replace(',', '')
 const span = (a: string, b: string) => `${when(a)}–${jamWib(b)}`
+/** Jam tercatat (tombol Selesai degassing) tanpa tanda; perkiraan bertanda ≈. */
+const siapLabel = (iso: string, tercatat: boolean) => `${tercatat ? '' : '≈ '}${when(iso)}`
+const tankLabel = (s: { tangki_id: string | null; langsung: boolean }) => s.tangki_id ?? (s.langsung ? 'Langsung ke thermizer' : 'belum tercatat')
 const FARM_COLOR: Record<string, string> = { 'FARM-01': 'var(--color-ok-dot)', 'FARM-02': 'var(--color-brand)', 'FARM-03': 'var(--color-warn-dot)' }
 const farmColor = (f: string | null) => (f ? (FARM_COLOR[f] ?? 'var(--color-violet)') : 'var(--color-idle)')
 
@@ -85,10 +102,10 @@ function Sources({ trace }: { trace: CampaignTrace }) {
         ))}
       </ul>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] border-separate border-spacing-y-1.5 text-left text-[13px]">
+        <table className="w-full min-w-[820px] border-separate border-spacing-y-1.5 text-left text-[13px]">
           <thead className="text-xs text-muted">
             <tr>
-              {['Truk', 'Farm', 'Susu siap', 'Volume truk', 'Perkiraan masuk', 'Porsi kampanye', ''].map((h) => (
+              {['Truk', 'Farm', 'Tangki', 'Susu siap', 'Volume truk', 'Perkiraan masuk', 'Porsi kampanye', ''].map((h) => (
                 <th key={h} className="px-3 py-1 font-bold">
                   {h}
                 </th>
@@ -105,7 +122,8 @@ function Sources({ trace }: { trace: CampaignTrace }) {
                     {s.farm_id ?? 'truk minggu lalu'}
                   </span>
                 </td>
-                <td>{s.siap ? when(s.siap) : 'sebelum minggu ini'}</td>
+                <td>{s.delivery_id ? tankLabel(s) : '—'}</td>
+                <td>{s.siap ? siapLabel(s.siap, s.tercatat) : 'sebelum minggu ini'}</td>
                 <td className="text-muted">{num(s.volume_l)} L</td>
                 <td className="font-bold">{num(s.liter)} L</td>
                 <td>
@@ -130,7 +148,10 @@ function Sources({ trace }: { trace: CampaignTrace }) {
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-muted">Aturan perkiraan: susu yang paling lama siap dipakai dulu, dan tiap kampanye mengambil bagian sesuai laju tariknya saat itu.</p>
+      <p className="text-[11px] text-muted">
+        Tangki dan jam tanpa tanda = tercatat lewat tombol Selesai degassing. ≈ = perkiraan (truk belum dicatat). Aturan perkiraan: susu yang paling lama siap
+        dipakai dulu (susu DG-02 langsung dipakai thermizer), dan tiap kampanye mengambil bagian sesuai laju tariknya saat itu.
+      </p>
     </Card>
   )
 }
@@ -140,16 +161,22 @@ function Chain({ trace, schedule }: { trace: CampaignTrace; schedule: Schedule }
   const p = schedule.jalur.find((x) => x.path_id === c.path_id)
   const trucks = trace.sumber.filter((s) => s.siap)
   const farms = [...new Set(trucks.map((s) => s.farm_id))].join(' · ')
+  const tanks = [...new Set(trace.sumber.flatMap((s) => (s.tangki_id ? [s.tangki_id] : [])))]
+  const direct = trace.sumber.some((s) => s.langsung)
+  const tankSub = `${tanks.length ? `${tanks.join(', ')} tercatat` : 'tangki belum tercatat'}${direct ? ' · sebagian langsung ke thermizer' : ''} · porsi diperkirakan`
   const steps: [img: string, title: string, sub: string, uncertain?: boolean][] = [
     ['truk.png', `${trucks.length} truk`, `${farms}${trucks.length ? ` · siap ${when(trucks[0].siap!)}–${jamWib(trucks.at(-1)!.siap!)}` : ''}`],
-    ['tangki-65.png', 'Tangki mentah → tangki simpan', 'tidak tercatat per truk · porsi diperkirakan', true],
+    ['tangki-65.png', 'Tangki mentah → tangki simpan', tankSub, true],
     ['sterilizer.png', p?.sterilizer ?? '', `sterilisasi ${span(c.mulai, c.selesai)}`],
     ['aseptic-65.png', p?.aseptic_tank ?? '', 'aseptic tank'],
     ['filler.png', p?.fillers.join(' · ') ?? '', 'pengisian'],
   ]
   return (
     <Card>
-      <CardTitle title="Jalur susu kampanye ini" sub="Mesin dari sterilizer sampai filler tercatat pasti di jadwal. Di tangki, susu banyak truk tercampur dan belum tercatat per truk." />
+      <CardTitle
+        title="Jalur susu kampanye ini"
+        sub="Mesin dari sterilizer sampai filler tercatat pasti di jadwal. Tangki mentah tercatat per truk lewat tombol Selesai degassing; di tangki susu banyak truk tercampur, jadi porsinya perkiraan."
+      />
       <div className="overflow-x-auto">
         <div className="flex min-w-[760px] items-center gap-2 rounded-2xl bg-bg p-4">
           {steps.map(([img, title, sub, uncertain], i) => (
@@ -235,35 +262,63 @@ function Forward({ t, clock }: { t: TruckTrace; clock: string }) {
   const [held, setHeld] = useState<Set<string>>(new Set())
   const fewer = t.pack_satu_hari ? 1 - t.pack_ditahan / t.pack_satu_hari : 0
   const codes = t.dipakai.map((u) => u.kampanye.kode).join(', ')
+  // susu DG-02 tidak pernah masuk tangki: sisanya = belum ditarik thermizer menurut jadwal
+  const left = t.langsung ? 'Belum ditarik thermizer' : `Masih di ${t.tangki_id ?? 'tangki'}`
   const rows: [string, string][] = [
     ['Tanggal', clockLabel(clock)],
     ['Bahan dicurigai', `Susu ${t.delivery_id} · ${t.farm_id} · ${num(t.volume_l)} L`],
-    ['Susu siap', when(t.siap)],
+    ['Susu siap', `${when(t.siap)} (${t.tercatat ? 'tercatat' : 'perkiraan'})`],
+    ['Tangki', tankLabel(t)],
     ['Perkiraan dipakai', t.dipakai_mulai && t.dipakai_selesai ? span(t.dipakai_mulai, t.dipakai_selesai) : 'belum dipakai'],
     ['Kampanye', codes || '—'],
     ['Produk ditahan', `${num(t.pack_ditahan)} pack`],
-    ['Masih di tangki', `${num(t.sisa_l)} L`],
-    ['Dasar', 'Jam susu siap + paling lama dipakai dulu'],
+    [left, `${num(t.sisa_l)} L (perkiraan)`],
+    [
+      'Dasar',
+      t.tercatat
+        ? 'Jam pompa & tangki tercatat; pemakaian diperkirakan (paling lama siap dipakai dulu)'
+        : 'Jam susu siap perkiraan + paling lama siap dipakai dulu',
+    ],
   ]
   const kpis: [LucideIcon, string, string, string][] = [
     [Timer, 'Perkiraan dipakai', t.dipakai_mulai && t.dipakai_selesai ? span(t.dipakai_mulai, t.dipakai_selesai) : '—', 'Susu paling lama dipakai dulu'],
     [Boxes, 'Kampanye mungkin terdampak', `${t.dipakai.length} kampanye`, codes || 'Belum dipakai'],
     [Package, 'Pack ditahan', `${num(t.pack_ditahan)} pack`, 'Kampanye ditahan utuh karena susu di dalamnya sudah tercampur'],
-    [TrendingDown, 'Dibanding cara sekarang', fewer > 0 ? `${pct(fewer)} lebih sedikit` : '—', `Cara sekarang: tarik satu hari produksi penuh, ±${num(t.pack_satu_hari)} pack`],
+    [
+      TrendingDown,
+      'Dibanding cara sekarang',
+      fewer > 0 ? `${pct(fewer)} lebih sedikit` : '—',
+      `Cara sekarang: tarik satu hari produksi penuh, ±${num(t.pack_satu_hari)} pack`,
+    ],
   ]
   return (
     <div className="flex flex-col gap-5">
-      <Banner tone="warn" icon={ShieldAlert} title={`Susu truk ${t.delivery_id} (${t.farm_id} · ${num(t.volume_l)} L · siap ${when(t.siap)}) ditandai bermasalah`}>
+      <Banner
+        tone="warn"
+        icon={ShieldAlert}
+        title={`Susu truk ${t.delivery_id} (${t.farm_id} · ${num(t.volume_l)} L · siap ${siapLabel(t.siap, t.tercatat)}) ditandai bermasalah`}
+      >
         LactIQ memperkirakan kampanye yang mungkin memakai susunya.
       </Banner>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         {kpis.map(([icon, label, value, sub]) => (
-          <Kpi key={label} icon={icon} label={label} value={value} sub={sub} tone={label === 'Pack ditahan' ? 'warn' : label.startsWith('Dibanding') ? 'ok' : 'brand'} />
+          <Kpi
+            key={label}
+            icon={icon}
+            label={label}
+            value={value}
+            sub={sub}
+            tone={label === 'Pack ditahan' ? 'warn' : label.startsWith('Dibanding') ? 'ok' : 'brand'}
+          />
         ))}
       </div>
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
         <Card className="flex flex-col gap-3">
-          <CardTitle icon={Lock} title="Yang harus ditahan" sub="Kampanye yang sedang jalan saat susu truk ini diperkirakan dipakai. Liter = susu truk ini di kampanye itu." />
+          <CardTitle
+            icon={Lock}
+            title="Yang harus ditahan"
+            sub="Kampanye yang sedang jalan saat susu truk ini diperkirakan dipakai. Liter = susu truk ini di kampanye itu."
+          />
           {t.dipakai.map((u) => {
             const on = held.has(u.kampanye.kode)
             return (
@@ -300,8 +355,10 @@ function Forward({ t, clock }: { t: TruckTrace; clock: string }) {
           <div className="flex items-start gap-2.5 rounded-2xl bg-bg p-3.5 text-[13px]">
             <Boxes className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
             <span>
-              <b>Masih di tangki: {num(t.sisa_l)} L.</b>{' '}
-              <span className="text-muted">{t.sisa_l > 0 ? 'Kunci tangki simpan yang masih berisi susu ini sebelum dipakai.' : 'Tidak ada tangki yang perlu dikunci.'}</span>
+              <b>{`${left}: ${num(t.sisa_l)} L (perkiraan).`}</b>{' '}
+              <span className="text-muted">
+                {t.sisa_l > 0 ? 'Kunci tangki simpan yang masih berisi susu ini sebelum dipakai.' : 'Tidak ada tangki yang perlu dikunci.'}
+              </span>
             </span>
           </div>
         </Card>
@@ -335,13 +392,15 @@ export function TelusurPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Telusur asal susu"
-        sub={`Perkiraan dari jam · ${clockLabel(clock)} · jadwal yang berlaku`}
+        sub={`Jam pompa & tangki tercatat, porsi perkiraan · ${clockLabel(clock)} · jadwal yang berlaku`}
         actions={
           data.schedule && (
             <Segmented
               label="Arah telusur"
               value={mode}
-              onChange={(m) => navigate(m === 'mundur' ? '/laporan/telusur' : `/laporan/telusur?truk=${data.campaign?.sumber.find((x) => x.delivery_id)?.delivery_id ?? ''}`)}
+              onChange={(m) =>
+                navigate(m === 'mundur' ? '/laporan/telusur' : `/laporan/telusur?truk=${data.campaign?.sumber.find((x) => x.delivery_id)?.delivery_id ?? ''}`)
+              }
               options={[
                 { value: 'mundur', label: 'Telusur mundur' },
                 { value: 'maju', label: 'Telusur maju (tarik produk)' },
@@ -350,9 +409,10 @@ export function TelusurPage() {
           )
         }
       />
-      <Banner icon={Info} title="Jejak ini perkiraan">
-        LactIQ belum mencatat truk masuk ke tangki mana (tombol Selesai pompa belum ada), jadi asal susu dihitung dari jam susu siap dan aturan susu paling
-        lama dipakai dulu.
+      <Banner icon={Info} title="Yang tercatat dan yang perkiraan">
+        Tercatat: jam selesai pompa dan tangki tujuan (RMT) dari tombol Selesai degassing di Penerimaan; susu lewat DG-02 langsung ke thermizer. Perkiraan:
+        porsi susu tiap truk di kampanye (di tangki susu banyak truk tercampur, jadi dihitung paling lama siap dipakai dulu) dan jam susu siap truk yang belum
+        dicatat (bertanda ≈).
       </Banner>
       {data.error && (
         <Banner tone="danger" icon={ServerCrash} title="Telusur belum termuat">
@@ -361,7 +421,12 @@ export function TelusurPage() {
       )}
       {!data.schedule ? (
         !data.error && (
-          <Banner tone="warn" icon={CalendarClock} title={`Belum ada jadwal berlaku minggu ${data.minggu}`} actions={<ButtonLink to="/rencana">Buka Jadwal blok</ButtonLink>}>
+          <Banner
+            tone="warn"
+            icon={CalendarClock}
+            title={`Belum ada jadwal berlaku minggu ${data.minggu}`}
+            actions={<ButtonLink to="/rencana">Buka Jadwal blok</ButtonLink>}
+          >
             Telusur memakai kampanye dari jadwal yang sudah disetujui.
           </Banner>
         )

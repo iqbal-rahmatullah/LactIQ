@@ -50,6 +50,8 @@ class TruckTrip(Base):
     degassing_id: Mapped[str | None]
     degassing_start_time: Mapped[datetime | None]
     degassing_end_time: Mapped[datetime | None]
+    # Tangki susu mentah tujuan saat Selesai degassing (pompa); None = lewat DG-02 / belum.
+    tank_id: Mapped[str | None]
     weigh_out_time: Mapped[datetime | None]
     tare_weight_kg: Mapped[float | None]
     received_volume_l: Mapped[float | None]

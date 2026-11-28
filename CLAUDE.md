@@ -39,6 +39,6 @@ lactiq/
 
 ## Status
 
-- Memakai API (data final mitra): Beranda, Jadwal blok (kampanye CP-SAT + kanvas seret yang diperiksa aturan), Plan mingguan, Kecukupan susu, Penerimaan, Jadwal truk, Produksi (peta aliran & Gantt dari jadwal berlaku), Tangki, Neraca volume, Telusur asal susu (perkiraan dari jam), Pengaturan (Mesin & pipa, Aturan & batas, Truk).
-- Masih dummy: dialog usulan kejadian hari H (`ProposalDialog`, `mocks/orders.ts`) dan status berhenti yang belum disimpan ke backend.
-- Backend: master final (`scripts.import_master`), neraca dari log (`scripts.import_neraca`), penjadwal kampanye `app/solver/` (greedy → CP-SAT + pemeriksa aturan), versi jadwal (usulan → berlaku). Lihat `backend/README.md`.
+- Semua halaman memakai API (data final mitra): Beranda (ringkasan eksekutif), Jadwal blok (CP-SAT mingguan + kanvas seret yang diperiksa aturan), Plan mingguan, Kecukupan susu, Penerimaan, Jadwal truk (termasuk atur jam berangkat supaya bay tidak bentrok), Produksi (peta aliran & Gantt dari jadwal berlaku), Tangki, Neraca volume (realisasi dari log + rencana dari jadwal), Telusur asal susu, Pengaturan (Mesin & pipa, Aturan & batas, Truk).
+- Usulan kejadian hari H (mesin/pipa berhenti, dampak susu dari tombol truk, susun dari Neraca) semuanya dari engine dan tampil di dialog global `ProposalDialog`; downtime tersimpan lewat `/api/schedule/weeks/{week}/downtime`. `src/mocks/` tinggal konstanta (tata letak peta, katalog editor, jam demo).
+- Backend: master final (`scripts.import_master`), neraca dari log (`scripts.import_neraca`), penjadwal produksi CP-SAT `app/solver/` lewat `/api/schedule/*` (generate mingguan, usulan → berlaku, cek dampak susu, downtime). Lihat `backend/README.md`.

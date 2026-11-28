@@ -16,14 +16,17 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, Invalid, NotFound
 from app.ml.predictor import Predictor
-from app.ml.simulate import KE_TIMBANGAN, KE_TITIK_SAMPEL
+from app.ml.simulate import BAY_DIBERESKAN, KE_TIMBANGAN, KE_TITIK_SAMPEL
 from app.models.truck import TruckTrip
 from app.schemas.truck import BayPlanOut, BayShiftIn, BayShiftOut
+from app.services.master import get_settings
 from app.services.receiving import predict_frame
 from app.services.timeutil import production_day, utc_to_wib, wib_to_utc
 from app.services.trucks import frame_of, trips_around
+from app.solver.bays import BayJob, no_wait_starts
 
 MAX_ROUNDS = 30
+PASSES = 3  # putaran CP-SAT dua arah (antrean timbangan/titik sampel berubah sesudah digeser)
 
 
 def _minutes(a: pd.Series, b: pd.Series) -> np.ndarray:
@@ -72,11 +75,55 @@ def shift_until_free(
     return shift, before, out
 
 
+def shift_both_ways(
+    df: pd.DataFrame,
+    predict: Callable[[pd.DataFrame], pd.DataFrame],
+    movable: np.ndarray,
+    advance: np.ndarray,
+    rounds: int = MAX_ROUNDS,
+) -> tuple[np.ndarray, pd.DataFrame, pd.DataFrame]:
+    """Geser dua arah: truk dimajukan ke bay yang kosong (paling banyak `advance` menit) atau
+    dimundurkan dari jam ramai, dengan total geser sekecil mungkin (`solver/bays.py`, CP-SAT).
+
+    Geser negatif = maju. Truk yang digeser mengubah antrean timbangan/titik sampel truk lain,
+    jadi diulang dengan perkiraan terbaru (batas maju tetap dihitung dari jadwal awal); sisa
+    bentrok kecil dibereskan dengan geser mundur seperti `shift_until_free`.
+    """
+    before = out = predict(df)
+    shift = np.zeros(len(df))
+    for _ in range(PASSES):
+        idx = np.flatnonzero(out["bay_entry_time"].notna().to_numpy())
+        if not len(idx) or bay_wait(out)[idx].max() < 1:
+            break
+        lab = _minutes(out["lab_release_time"], out["lab_release_time"].min())
+        occupy = _minutes(out["degassing_end_time"], out["bay_entry_time"]) + BAY_DIBERESKAN
+        room = np.maximum(advance + shift, 0)  # sisa jatah maju terhadap jadwal awal
+        jobs = [BayJob(lab[i], occupy[i], float(room[i]), bool(movable[i])) for i in idx]
+        start = no_wait_starts(jobs)
+        shift[idx] += np.where(movable[idx], start - np.round(lab[idx]), 0)
+        out = predict(shifted(df, shift))
+    extra, _, after = shift_until_free(shifted(df, shift), predict, movable, rounds)
+    return shift + extra, before, after
+
+
 def can_shift(t: TruckTrip, now: datetime | None) -> bool:
-    """Hanya truk yang belum berangkat (dan jadwalnya belum lewat) yang boleh dimundurkan."""
+    """Hanya truk yang belum berangkat (dan jadwalnya belum lewat) yang boleh digeser."""
     if t.actual_departure_time is not None or t.no_show:
         return False
     return now is None or t.planned_departure_time >= now
+
+
+def advance_room(trips: list[TruckTrip], limit: int, now: datetime | None) -> np.ndarray:
+    """Menit maju yang masih boleh per truk: paling awal `limit` menit sebelum jadwal awal (sebelum
+    digeser LactIQ) dan tidak sebelum `now`."""
+    room = []
+    for t in trips:
+        start = t.original_departure_time or t.planned_departure_time
+        r = limit + (t.planned_departure_time - start).total_seconds() / 60
+        if now is not None:
+            r = min(r, (t.planned_departure_time - now).total_seconds() / 60)
+        room.append(max(0.0, r))
+    return np.array(room)
 
 
 def bay_plan(
@@ -90,6 +137,7 @@ def bay_plan(
     """Usulan jam berangkat baru untuk hari produksi `first`..`last` (konteks ±1 hari)."""
     if last < first:
         raise Invalid("Tanggal sampai tidak boleh sebelum tanggal mulai")
+    limit = get_settings(session).truck_advance_max_min
     trips = trips_around(session, first, last)
     inside = np.array(
         [first <= production_day(utc_to_wib(t.eta_delivery_note)) <= last for t in trips],
@@ -105,15 +153,17 @@ def bay_plan(
         sisa_antre_mnt=0,
         susu_siap_geser_mnt=0.0,
         tidak_bisa_digeser=[],
+        batas_maju_mnt=limit,
         geser=[],
     )
     if not inside.any():  # truk hari tetangga hanya konteks
         return empty
     movable = inside & np.array([can_shift(t, now) for t in trips])
-    shift, before, after = shift_until_free(
+    shift, before, after = shift_both_ways(
         frame_of(trips),
         lambda f: predict_frame(f, predictor, now=None, history=history),
         movable,
+        np.where(movable, advance_room(trips, limit, now), 0.0),
     )
     w0, w1 = bay_wait(before), bay_wait(after)
     ready = _minutes(after["degassing_end_time"], before["degassing_end_time"])
@@ -123,7 +173,7 @@ def bay_plan(
         return None if pd.isna(v) else wib_to_utc(v.to_pydatetime())
 
     rows = []
-    for i in map(int, np.flatnonzero(shift > 0)):
+    for i in map(int, np.flatnonzero(np.abs(shift) >= 0.5)):
         t, d = trips[i], timedelta(minutes=float(shift[i]))
         bay = after["bay_id"].iloc[i]
         rows.append(
@@ -165,10 +215,11 @@ def _minute(dt: datetime) -> datetime:
 def apply_shifts(session: Session, changes: list[BayShiftIn], now: datetime | None = None) -> int:
     """Simpan jam berangkat baru (ETA surat jalan ikut bergeser). Semua atau tidak sama sekali.
 
-    Hanya boleh mundur dari jadwal awal (sebelum digeser LactIQ); kembali ke jadwal awal =
-    batal geser. Truk yang sudah berangkat (atau jadwal berangkatnya lewat `now`) tidak bisa
-    diubah.
+    Boleh maju paling banyak "Batas truk dimajukan" (pengaturan) dari jadwal awal (sebelum
+    digeser LactIQ) dan tidak sebelum `now`; mundur bebas. Kembali ke jadwal awal = batal geser.
+    Truk yang sudah berangkat (atau jadwal berangkatnya lewat `now`) tidak bisa diubah.
     """
+    limit = get_settings(session).truck_advance_max_min
     ids = [c.delivery_id for c in changes]
     if len(set(ids)) != len(ids):
         raise Invalid("delivery_id ganda di daftar perubahan")
@@ -188,9 +239,20 @@ def apply_shifts(session: Session, changes: list[BayShiftIn], now: datetime | No
             )
         start = t.original_departure_time or t.planned_departure_time
         new = wib_to_utc(c.planned_departure_time)
-        if _minute(new) < _minute(start):
+        earliest = start - timedelta(minutes=limit)
+        if _minute(new) < _minute(earliest):
             jam = f"{utc_to_wib(start):%d/%m %H.%M}"
-            raise Invalid(f"{t.delivery_id}: jam berangkat hanya boleh mundur dari {jam} WIB")
+            if not limit:
+                raise Invalid(f"{t.delivery_id}: jam berangkat hanya boleh mundur dari {jam} WIB")
+            raise Invalid(
+                f"{t.delivery_id}: jam berangkat paling awal {utc_to_wib(earliest):%d/%m %H.%M}"
+                f" WIB (maju paling banyak {limit} menit dari jadwal awal {jam})"
+            )
+        if now is not None and _minute(new) < _minute(now):
+            raise Invalid(
+                f"{t.delivery_id}: jam berangkat baru {utc_to_wib(new):%H.%M} sudah lewat"
+                f" (sekarang {utc_to_wib(now):%H.%M} WIB)"
+            )
         plan.append((t, start if _minute(new) == _minute(start) else new))
     for t, new in plan:
         start = t.original_departure_time or t.planned_departure_time

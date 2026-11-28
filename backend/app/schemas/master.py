@@ -66,6 +66,9 @@ class SettingsBody(BaseModel):
     tolerance_time_min: int = Field(120, ge=15, le=480)
     threshold_tolerance_applied_pct: int = Field(75, ge=10, le=100)
     late_tolerance_min: int = Field(30, ge=0, le=240)
+    truck_advance_max_min: int = Field(
+        60, ge=0, le=180
+    )  # atur jam berangkat: maju maks; 0 = mundur saja
     lab_duration_mode: Mode = "riwayat"
     lab_duration_min: int = Field(30, ge=5, le=180)
     eta_history_days: int = Field(30, ge=7, le=180)

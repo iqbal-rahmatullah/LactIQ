@@ -22,7 +22,7 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub: 
   )
 }
 
-/** Usulan LactIQ: truk yang belum berangkat dimundurkan supaya tiba tepat saat bay kosong. */
+/** Usulan LactIQ: truk yang belum berangkat dimajukan ke bay yang kosong atau dimundurkan dari jam ramai. */
 export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onClose: () => void; onApplied: () => void }) {
   const push = useToast((s) => s.push)
   // Urut jam tiba baru: digeser bisa menyalip truk lain dan pindah hari produksi (06.00).
@@ -57,6 +57,8 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
   }
 
   const ready = plan.susu_siap_geser_mnt
+  const maju = rows.filter((g) => g.geser_mnt < 0).length
+  const mundur = rows.length - maju
   const range = plan.mulai === plan.sampai ? tgl(plan.mulai) : `${tgl(plan.mulai)} – ${tgl(plan.sampai)}`
   return (
     <Dialog
@@ -66,7 +68,7 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
       icon={CalendarClock}
       tone={plan.sisa_bentrok ? 'warn' : 'brand'}
       title="Atur jam berangkat supaya bay tidak bentrok"
-      sub={`${range}. Truk yang belum berangkat dimundurkan supaya tiba tepat saat bay kosong: menunggu di farm, bukan antre di pabrik.`}
+      sub={`${range}. Truk yang belum berangkat ${plan.batas_maju_mnt ? `dimajukan ke bay yang masih kosong (paling banyak ${plan.batas_maju_mnt} mnt) atau dimundurkan dari jam ramai` : 'dimundurkan'}, supaya tiba tepat saat bay kosong: menunggu di farm, bukan antre di pabrik.`}
       footer={
         rows.length ? (
           <>
@@ -98,12 +100,12 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
           <Stat
             label="Sesudah usulan"
             value={plan.sisa_bentrok ? `${num(plan.sisa_bentrok)} truk antre` : 'Tidak ada yang antre'}
-            sub={`${num(rows.length)} truk berangkat lebih lambat`}
+            sub={[maju && `${num(maju)} truk lebih awal`, mundur && `${num(mundur)} truk lebih lambat`].filter(Boolean).join(' · ') || 'Tidak ada yang digeser'}
             tone={plan.sisa_bentrok ? 'bg-warn-soft' : 'bg-ok-soft'}
           />
           <Stat
             label="Susu siap"
-            value={Math.abs(ready) < 0.5 ? 'Tetap' : `${ready > 0 ? '+' : ''}${ready.toFixed(1).replace('.', ',')} mnt`}
+            value={Math.abs(ready) < 0.5 ? 'Tetap' : `${ready > 0 ? '+' : '−'}${Math.abs(ready).toFixed(1).replace('.', ',')} mnt`}
             sub="Rata-rata semua truk. Urutan masuk bay tidak berubah."
             tone="bg-bg"
           />
@@ -178,12 +180,16 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
                               className="h-8 rounded-lg bg-white px-2 text-[13px] font-semibold ring-1 ring-line outline-none focus:ring-2 focus:ring-brand"
                             />
                           </span>
-                          <span className={cn('mt-1 block text-xs font-bold', geser < 0 ? 'text-danger' : 'text-violet')}>
-                            {geser < 0 ? `Lebih awal ${durasi(-geser)}` : `Mundur ${durasi(geser)}`}
+                          <span className={cn('mt-1 block text-xs font-bold', geser < 0 ? 'text-ok' : 'text-violet')}>
+                            {geser < 0 ? `Maju ${durasi(-geser)}` : geser > 0 ? `Mundur ${durasi(geser)}` : 'Tetap'}
                           </span>
                         </td>
                         <td className="px-3 py-2.5">
-                          <span className="font-bold text-warn">Antre bay {durasi(g.antre_lama_mnt)}</span>
+                          {g.antre_lama_mnt >= 1 ? (
+                            <span className="font-bold text-warn">Antre bay {durasi(g.antre_lama_mnt)}</span>
+                          ) : (
+                            <span className="font-bold text-muted">Tidak antre</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5">
                           <span className="block">
@@ -202,7 +208,7 @@ export function BayPlanDialog({ plan, onClose, onApplied }: { plan: BayPlan; onC
         {!rows.length && (
           <p className="text-[13px] text-muted">
             {plan.bentrok
-              ? 'Tidak ada truk yang bisa dimundurkan: semua truk yang antre sudah berangkat atau jam berangkatnya sudah lewat.'
+              ? 'Tidak ada truk yang bisa digeser: semua truk yang antre sudah berangkat atau jam berangkatnya sudah lewat.'
               : 'Tidak ada truk yang antre bay. Jadwal sudah aman.'}
           </p>
         )}

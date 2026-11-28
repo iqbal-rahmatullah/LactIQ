@@ -85,6 +85,16 @@ const SECTIONS: Section[] = [
         help: 'Truk telat di bawah angka ini tidak memicu susun ulang jadwal.',
       },
       {
+        key: 'truck_advance_max_min',
+        type: 'number',
+        unit: 'menit',
+        step: 15,
+        min: 0,
+        max: 180,
+        label: 'Batas truk dimajukan',
+        help: 'Atur jam berangkat di Jadwal truk boleh memajukan truk ke bay yang kosong paling banyak sekian menit dari jadwal awal. 0 = hanya boleh dimundurkan.',
+      },
+      {
         key: 'lab_duration_mode',
         type: 'choice',
         options: HISTORY_OR_FIXED,

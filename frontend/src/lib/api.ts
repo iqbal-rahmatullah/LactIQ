@@ -12,6 +12,8 @@ export type MilkCheck = components['schemas']['MilkCheck']
 export type Reduction = components['schemas']['Reduction']
 export type ExtraTruck = components['schemas']['ExtraTruck']
 export type Tanker = components['schemas']['TankerOut']
+export type RawTanks = components['schemas']['RawTanksOut']
+export type RawTank = components['schemas']['RawTankOut']
 
 /** Pesan error dari backend ({detail}) atau pesan umum kalau server tidak terjangkau. */
 export const errorText = (e: unknown) =>
@@ -31,6 +33,8 @@ export type ScheduleChange = components['schemas']['ChangeOut']
 export type DowntimeReasons = components['schemas']['DowntimeReasonsOut']
 export type MilkImpact = components['schemas']['MilkImpactOut']
 export type NeracaDay = components['schemas']['NeracaOut']
+export type NeracaPlan = components['schemas']['NeracaPlanOut']
+export type NeracaPlanDay = components['schemas']['NeracaPlanDay']
 export type CampaignTrace = components['schemas']['JejakKampanyeOut']
 export type TruckTrace = components['schemas']['JejakTrukOut']
 export type BayPlan = components['schemas']['BayPlanOut']

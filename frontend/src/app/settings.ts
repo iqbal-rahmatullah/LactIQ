@@ -8,6 +8,7 @@ export const SETTINGS_DEFAULT: Settings = {
   tolerance_time_min: 120,
   threshold_tolerance_applied_pct: 75,
   late_tolerance_min: 30,
+  truck_advance_max_min: 60,
   lab_duration_mode: 'riwayat',
   lab_duration_min: 30,
   eta_history_days: 30,

@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, NotFound
@@ -33,6 +33,7 @@ from app.schemas.schedule import (
 from app.schemas.trace import SourceShare
 from app.services.schedule import _active, _blocks, _minutes, _placed, _save, solver_params
 from app.services.trace import Source, allocate
+from app.services.trucks import raw_tanks_by_degasser
 from app.solver.data import Campaign, Placed, Supply
 from app.solver.master import LINES, STARTUP_MIN, parse_sku
 from app.solver.metrics import kpis
@@ -294,10 +295,15 @@ _RULES = (
 )
 
 
+# Kode potongan solver "B2:UHT-ST-200-EXP|J5|wajib|1" → "UHT-ST-200-EXP (J5)" untuk PPIC.
+_CHUNK = re.compile(r"(?:\bB\d:)?\b([A-Z0-9]+(?:-[A-Z0-9]+)+)\|(J\d)\|\w+\|\d+")
+
+
 def _violation(text: str) -> PelanggaranOut:
     rule = next((name for key, name in _RULES if key in text), "Aturan jadwal")
     m = _ASSET.search(text)
-    return PelanggaranOut(aturan=rule, pesan=text, aset=m.group(1) if m else None, jam=None)
+    pesan = _CHUNK.sub(r"\1 (\2)", text)
+    return PelanggaranOut(aturan=rule, pesan=pesan, aset=m.group(1) if m else None, jam=None)
 
 
 def _shifted(
@@ -428,6 +434,68 @@ def _item_codes(items: list[ScheduleItem], camps: list[ScheduleCampaign]) -> dic
     return out
 
 
+def milk_sources(
+    session: Session, origin: datetime, supply: list[Supply], stock: float
+) -> list[Source]:
+    """Stok awal + pasokan jadwal + truk yang dipompa di minggu itu, paling lama siap dulu.
+
+    Truk yang sudah dicatat memakai jam selesai pompa & tangki asli (degasser tanpa tangki di
+    master, yaitu DG-02 = langsung ke thermizer); truk lain tetap jam susu siap perkiraan saat
+    jadwal disusun. Truk lab gagal / tidak datang tidak punya susu.
+    """
+    end = origin + timedelta(days=7)
+    refs = [s.ref for s in supply if s.ref]
+    pumped = and_(TruckTrip.degassing_end_time >= origin, TruckTrip.degassing_end_time < end)
+    trips = {
+        t.delivery_id: t
+        for t in session.scalars(
+            select(TruckTrip).where(or_(TruckTrip.delivery_id.in_(refs), pumped))
+        )
+    }
+    to_tank = raw_tanks_by_degasser(session)
+
+    def source(t: TruckTrip, at_min: int, liters: float) -> Source | None:
+        if t.no_show or t.lab_result == "gagal":
+            return None
+        if t.degassing_end_time is None:
+            return Source(t.delivery_id, t.farm_id, at_min, liters)
+        return Source(
+            t.delivery_id,
+            t.farm_id,
+            _minutes(t.degassing_end_time, origin),
+            t.received_volume_l or liters,
+            tank_id=t.tank_id,
+            direct=t.tank_id is None and not to_tank.get(t.degassing_id or ""),
+            recorded=True,
+        )
+
+    found: list[Source | None] = [Source(None, None, 0, stock)]
+    for s in supply:
+        trip = trips.pop(s.ref, None)
+        found.append(
+            source(trip, s.at_min, s.liters)
+            if trip
+            else Source(s.ref or None, None, s.at_min, s.liters)
+        )
+    # sisanya dipompa minggu ini tapi tidak ada di pasokan saat jadwal disusun
+    found += [source(t, 0, float(t.planned_volume_l)) for t in trips.values()]
+    return sorted(
+        (s for s in found if s is not None), key=lambda s: (s.ready_min, s.delivery_id or "")
+    )
+
+
+def thermizer_draws(items: list[ScheduleItem], origin: datetime) -> list[tuple[int, int, float]]:
+    """Tarikan susu tiap potongan: (menit thermizer mulai, selesai, liter susu segar)."""
+    return [
+        (
+            _minutes(i.thermizer_start, origin),
+            max(_minutes(i.thermizer_end, origin), _minutes(i.thermizer_start, origin) + 1),
+            i.milk_l,
+        )
+        for i in items
+    ]
+
+
 def _trace_context(
     session: Session, week: int
 ) -> tuple[ScheduleRun, JadwalVersiOut, list[Source], list[tuple[int, int, float]], list[str]]:
@@ -438,26 +506,9 @@ def _trace_context(
     items = list(session.scalars(select(ScheduleItem).where(ScheduleItem.run_id == run.id)))
     camps = list(session.scalars(select(ScheduleCampaign).where(ScheduleCampaign.run_id == run.id)))
     codes = _item_codes(items, camps)
-    supply = _supply(run)
-    refs = [s.ref for s in supply if s.ref]
-    farms = dict(
-        session.execute(
-            select(TruckTrip.delivery_id, TruckTrip.farm_id).where(TruckTrip.delivery_id.in_(refs))
-        ).all()
-    )
-    sources = [Source(None, None, 0, _stock(session, run))]
-    sources += [Source(s.ref or None, farms.get(s.ref), s.at_min, s.liters) for s in supply]
-    sources.sort(key=lambda s: (s.ready_min, s.delivery_id or ""))
-    origin = run.week_start
+    sources = milk_sources(session, run.week_start, _supply(run), _stock(session, run))
     items.sort(key=lambda i: i.thermizer_start)
-    draws = [
-        (
-            _minutes(i.thermizer_start, origin),
-            max(_minutes(i.thermizer_end, origin), _minutes(i.thermizer_start, origin) + 1),
-            i.milk_l,
-        )
-        for i in items
-    ]
+    draws = thermizer_draws(items, run.week_start)
     return run, view, sources, draws, [codes[id(i)] for i in items]
 
 
@@ -483,6 +534,9 @@ def campaign_trace(session: Session, week: int, kode: str) -> JejakKampanyeOut:
             volume_l=round(sources[k].volume_l),
             liter=round(liters),
             porsi=liters / total,
+            tangki_id=sources[k].tank_id,
+            langsung=sources[k].direct,
+            tercatat=sources[k].recorded,
         )
         for k, liters in sorted(shares.items(), key=lambda kv: sources[kv[0]].ready_min)
         if liters >= 1
@@ -527,6 +581,9 @@ def truck_trace(
         farm_id=src.farm_id or "",
         volume_l=round(src.volume_l),
         siap=run.week_start + timedelta(minutes=src.ready_min),
+        tangki_id=src.tank_id,
+        langsung=src.direct,
+        tercatat=src.recorded,
         dipakai=uses,
         dipakai_mulai=run.week_start + timedelta(minutes=drawn[0]) if drawn else None,
         dipakai_selesai=run.week_start + timedelta(minutes=drawn[1]) if drawn else None,

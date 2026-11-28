@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 export interface Series {
   label: string
@@ -21,13 +21,23 @@ interface LineChartProps {
   label: string
 }
 
-const W = 640
+const MIN_W = 560
 const PAD_L = 56
 const PAD_B = 22
 
 /** Grafik garis SVG ringan: garis tipis, grid samar, legenda, dan tooltip saat kursor di atas grafik. */
 export function LineChart({ series, x, y, xTicks, yTicks, xLabel = String, yLabel = String, now, height = 220, label }: LineChartProps) {
   const [hover, setHover] = useState<number | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  // Lebar viewBox = lebar wadah: di layar lebar garisnya memanjang, teks & tinggi tidak ikut membesar.
+  const [W, setW] = useState(640)
+  useEffect(() => {
+    const el = box.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setW(Math.max(MIN_W, Math.round(e.contentRect.width))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const H = height
   const sx = (v: number) => PAD_L + ((v - x[0]) / (x[1] - x[0])) * (W - PAD_L - 8)
   const sy = (v: number) => 8 + ((y[1] - v) / (y[1] - y[0])) * (H - PAD_B - 8)
@@ -43,7 +53,7 @@ export function LineChart({ series, x, y, xTicks, yTicks, xLabel = String, yLabe
 
   return (
     <figure className="flex flex-col gap-2">
-      <div className="overflow-x-auto">
+      <div ref={box} className="overflow-x-auto">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="h-auto w-full min-w-[560px] touch-none"

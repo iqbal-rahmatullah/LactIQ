@@ -9,10 +9,11 @@ from app.db.base import Base
 
 
 class ScheduleVersion(Base):
-    """Satu versi jadwal kampanye seminggu (#11, #40).
+    """Satu versi jadwal kampanye seminggu (#11, #40). TIDAK DIPAKAI LAGI.
 
-    Soal (`problem`) disimpan utuh bersama hasilnya, jadi jadwal lama tetap bisa diperiksa dengan
-    master saat jadwal itu dibuat walau master sudah berubah.
+    Penjadwal kampanye lama (`/api/schedules`) sudah dihapus; jadwal sekarang = `ScheduleRun`
+    (`app/models/schedule.py`). Model ini hanya menjaga skema sama dengan migrasi: tabelnya masih
+    berisi versi lama dan baru dibuang lewat migrasi tersendiri kalau owner setuju datanya dihapus.
     """
 
     __tablename__ = "schedule_version"

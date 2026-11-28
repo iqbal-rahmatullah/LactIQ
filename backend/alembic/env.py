@@ -6,7 +6,7 @@ import app.models.master
 import app.models.neraca
 import app.models.plan
 import app.models.schedule
-import app.models.schedule_version
+import app.models.schedule_version  # tabel lama tetap ada sampai ada migrasi yang membuangnya
 import app.models.tanker
 import app.models.truck  # noqa: F401  (mendaftarkan semua tabel ke Base.metadata)
 from alembic import context

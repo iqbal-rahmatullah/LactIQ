@@ -47,8 +47,9 @@ def get_bay_plan(
 ) -> BayPlanOut:
     """Usulan jam berangkat baru supaya tidak ada truk yang antre bay.
 
-    Hanya truk yang belum berangkat (dan jadwal berangkatnya belum lewat `sekarang`) yang
-    dimundurkan. Jadwal belum berubah sampai PPIC menerapkan usulan.
+    Truk yang belum berangkat (dan jadwal berangkatnya belum lewat `sekarang`) dimajukan ke bay
+    yang kosong (paling banyak "Batas truk dimajukan" di pengaturan, tidak sebelum `sekarang`)
+    atau dimundurkan dari jam ramai. Jadwal belum berubah sampai PPIC menerapkan usulan.
     """
     now = None if sekarang is None else wib_to_utc(sekarang)
     return bay_plan(session, predictor, history, mulai, sampai, now)
@@ -58,7 +59,7 @@ def get_bay_plan(
 def apply_bay_plan(
     body: BayApplyIn, session: SessionDep, sekarang: datetime | None = None
 ) -> BayApplyResult:
-    """Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur.
+    """Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC) dalam batas maju.
 
     `sekarang` = jam (demo) saat ini: truk yang jadwal berangkatnya sudah lewat ditolak.
     """

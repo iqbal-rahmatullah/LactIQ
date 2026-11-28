@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_session
 from app.main import app
 from app.ml.predictor import Predictor
+from app.models.master import Asset, AssetConnection
 from app.services.receiving import get_history, get_predictor
 
 DAY = {"mulai": "2026-11-01", "sampai": "2026-11-01"}
@@ -135,6 +136,94 @@ def test_sepuluh_tombol_sampai_volume_resmi(client: TestClient) -> None:
     assert t["received_volume_l"] == 27500  # 40.000 − 12.500 kg, 1 kg = 1 L
     assert t["timbang_keluar"] == {"jam": "2026-10-31T16:54:00Z", "asli": True}
     assert t["berangkat"]["jam"] == "2026-10-31T10:00:00Z"  # jam = jam klik
+
+
+def seed_raw_tanks(session: Session) -> None:
+    """Master minimal: DG-01 → RMT-01..03 (tangki susu mentah), DG-02 → TH-01 (langsung)."""
+
+    def asset(aid: str, kind: str, cap: float | None = None, hold: float | None = None) -> Asset:
+        return Asset(
+            asset_id=aid,
+            asset_type=kind,
+            asset_name=f"{kind} {aid[-1]}",
+            compatible_product_family=[],
+            capacity_l=cap,
+            holding_time_limit_hours=hold,
+        )
+
+    session.add_all(
+        [
+            asset("DG-01", "Degassing"),
+            asset("DG-02", "Degassing"),
+            asset("TH-01", "Thermizer"),
+            asset("RMT-01", "Raw Milk Tank", 80_000, 12),
+            asset("RMT-02", "Raw Milk Tank", 70_000, 12),
+            asset("RMT-03", "Raw Milk Tank", 60_000, 10),
+        ]
+    )
+    session.flush()
+    pipes = [("DG-01", "RMT-01"), ("DG-01", "RMT-02"), ("DG-01", "RMT-03"), ("DG-02", "TH-01")]
+    session.add_all(
+        AssetConnection(
+            connection_id=f"CON-{k:03d}", source_asset_id=a, destination_asset_id=b, flow_type="m"
+        )
+        for k, (a, b) in enumerate(pipes)
+    )
+    session.flush()
+
+
+@pytest.fixture
+def master(db_session: Session) -> None:
+    seed_raw_tanks(db_session)
+
+
+def pump(client: TestClient, n: int, bay: str, **body: object) -> object:
+    """Sampai mulai degassing di `bay`, lalu tombol Selesai degassing (pompa ke tangki)."""
+    run_until_bay(client, n, 10)
+    assert event(client, n, "masuk_bay", "2026-10-31T16:00:00Z", bay_id=bay).status_code == 200
+    assert event(client, n, "degassing_mulai", "2026-10-31T16:08:00Z").status_code == 200
+    return event(client, n, "degassing_selesai", "2026-10-31T16:42:00Z", **body)
+
+
+def test_selesai_pompa_dg01_mencatat_tangki_tujuan(client: TestClient, master: None) -> None:
+    upload(client, [row(1)])
+    r = pump(client, 1, "UB-01", tank_id="RMT-02")
+    assert r.status_code == 200, r.text
+    assert r.json()["tank_id"] == "RMT-02"
+    trip = trips_of(client, {**DAY, "sekarang": "2026-11-01T00:00:00Z"})["FUT-RDLV-00001"]
+    assert trip["tank_id"] == "RMT-02"
+
+
+def test_selesai_pompa_dg01_wajib_tangki_yang_tersambung(client: TestClient, master: None) -> None:
+    upload(client, [row(1)])
+    r = pump(client, 1, "UB-02")
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Pilih tangki susu mentah tujuan: RMT-01, RMT-02, atau RMT-03."
+    r = event(client, 1, "degassing_selesai", "2026-10-31T16:42:00Z", tank_id="SFP-01")
+    assert r.status_code == 422
+    assert (
+        r.json()["detail"] == "SFP-01 tidak tersambung ke DG-01. Pilih RMT-01, RMT-02, atau RMT-03."
+    )
+    # yang ditolak tidak tersimpan: tombol masih bisa ditekan dengan tangki yang benar
+    ok = event(client, 1, "degassing_selesai", "2026-10-31T16:42:00Z", tank_id="RMT-03")
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["tank_id"] == "RMT-03"
+
+
+def test_selesai_pompa_dg02_langsung_thermizer_tanpa_tangki(
+    client: TestClient, master: None
+) -> None:
+    upload(client, [row(1)])
+    r = pump(client, 1, "UB-03", tank_id="RMT-01")
+    assert r.status_code == 422
+    assert r.json()["detail"] == (
+        "Susu dari DG-02 langsung ke thermizer, tidak masuk tangki susu mentah. "
+        "Kosongkan pilihan tangki."
+    )
+    ok = event(client, 1, "degassing_selesai", "2026-10-31T16:42:00Z")
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["tank_id"] is None
+    assert ok.json()["susu_siap"] == {"jam": "2026-10-31T16:42:00Z", "asli": True}
 
 
 def test_berat_keluar_tidak_boleh_melebihi_berat_masuk(client: TestClient) -> None:
@@ -275,7 +364,13 @@ def apply(
     return client.post(PLAN + "/apply", json={"perubahan": body}, params=params)
 
 
-def test_usulan_jam_berangkat_supaya_bay_tidak_bentrok(client: TestClient) -> None:
+def only_delay(client: TestClient) -> None:
+    """Pengaturan "Batas truk dimajukan" = 0: atur jam berangkat hanya boleh mundur."""
+    assert client.put("/api/settings", json={"truck_advance_max_min": 0}).status_code == 200
+
+
+def test_mode_mundur_saja_truk_yang_antre_dimundurkan(client: TestClient) -> None:
+    only_delay(client)
     upload(client, gelombang())
     plan = client.get(PLAN, params=DAY).json()
     assert (plan["truk"], plan["bentrok"], plan["sisa_bentrok"]) == (8, 4, 0)
@@ -286,9 +381,51 @@ def test_usulan_jam_berangkat_supaya_bay_tidak_bentrok(client: TestClient) -> No
     assert g["berangkat_baru"] > g["berangkat_lama"]
     assert g["susu_siap_baru"] == g["susu_siap_lama"]  # truk hanya menunggu di farm
     assert plan["susu_siap_geser_mnt"] == 0
+    assert plan["batas_maju_mnt"] == 0
+
+
+def test_dua_arah_truk_dimajukan_ke_bay_kosong(client: TestClient) -> None:
+    upload(client, gelombang())  # bay kosong sebelum gelombang 06.00
+    plan = client.get(PLAN, params=DAY).json()
+    assert (plan["bentrok"], plan["sisa_bentrok"], plan["batas_maju_mnt"]) == (4, 0, 60)
+    maju = [g for g in plan["geser"] if g["geser_mnt"] < 0]
+    assert maju, "ada truk yang dimajukan ke bay kosong"
+    assert all(g["geser_mnt"] >= -60 for g in plan["geser"])
+    assert all(g["berangkat_baru"] < g["berangkat_lama"] for g in maju)
+    assert plan["susu_siap_geser_mnt"] < 0  # susu rata-rata siap lebih awal
+
+
+def test_dua_arah_tidak_memajukan_sebelum_jam_sekarang(client: TestClient) -> None:
+    upload(client, gelombang())  # jadwal berangkat 04.30–04.44 WIB
+    sekarang = "2026-11-01T04:20:00+07:00"
+    plan = client.get(PLAN, params={**DAY, "sekarang": sekarang}).json()
+    assert plan["sisa_bentrok"] == 0
+    assert all(g["berangkat_baru"] >= "2026-10-31T21:20:00Z" for g in plan["geser"])
+
+
+def test_terapkan_jam_lebih_awal_dalam_batas(client: TestClient) -> None:
+    upload(client, [row(1)])  # berangkat 04.34 WIB
+    assert apply(client, [("FUT-RDLV-00001", "2026-11-01T04:00:00+07:00")]).status_code == 200
+    # ETA 05.30 < 06.00: truk pindah ke hari produksi 31 Okt (susunya terhitung hari itu).
+    t = trips_of(client, {"mulai": "2026-10-31", "sampai": "2026-11-01"})["FUT-RDLV-00001"]
+    assert t["planned_departure_time"] == "2026-10-31T21:00:00Z"
+    assert t["eta_delivery_note"] == "2026-10-31T22:30:00Z"  # ETA ikut maju 34 mnt
+    assert t["berangkat_awal"] == "2026-10-31T21:34:00Z"
+
+
+def test_jam_berangkat_baru_tidak_boleh_sudah_lewat(client: TestClient) -> None:
+    upload(client, [row(1)])  # berangkat 04.34 WIB
+    r = apply(
+        client,
+        [("FUT-RDLV-00001", "2026-11-01T04:10:00+07:00")],
+        sekarang="2026-11-01T04:20:00+07:00",
+    )
+    assert r.status_code == 422
+    assert "lewat" in r.json()["detail"]
 
 
 def test_terapkan_usulan_lalu_tidak_ada_yang_antre(client: TestClient) -> None:
+    only_delay(client)
     upload(client, gelombang())
     geser = client.get(PLAN, params=DAY).json()["geser"]
     r = apply(client, [(g["delivery_id"], g["berangkat_baru"]) for g in geser])
@@ -313,8 +450,16 @@ def test_kembali_ke_jadwal_awal_membatalkan_geser(client: TestClient) -> None:
     assert trips[g["delivery_id"]]["berangkat_awal"] is None
 
 
-def test_jam_berangkat_tidak_boleh_lebih_awal_dari_jadwal_awal(client: TestClient) -> None:
-    upload(client, [row(1)])  # berangkat 04.34 WIB = 21.34 UTC
+def test_jam_berangkat_tidak_boleh_lebih_awal_dari_batas_maju(client: TestClient) -> None:
+    upload(client, [row(1)])  # berangkat 04.34 WIB = 21.34 UTC, batas maju 60 mnt → 03.34
+    r = apply(client, [("FUT-RDLV-00001", "2026-10-31T20:00:00Z")])  # 03.00 WIB
+    assert r.status_code == 422
+    assert "paling awal" in r.json()["detail"]
+
+
+def test_mode_mundur_saja_jam_lebih_awal_ditolak(client: TestClient) -> None:
+    only_delay(client)
+    upload(client, [row(1)])
     r = apply(client, [("FUT-RDLV-00001", "2026-10-31T21:00:00Z")])
     assert r.status_code == 422
     assert "mundur" in r.json()["detail"]
@@ -326,8 +471,11 @@ def test_truk_yang_sudah_berangkat_tidak_digeser(client: TestClient) -> None:
     event(client, 5, "berangkat", "2026-10-31T22:21:00Z")
     plan = client.get(PLAN, params=DAY).json()
     assert "FUT-RDLV-00005" not in [g["delivery_id"] for g in plan["geser"]]
-    assert plan["tidak_bisa_digeser"] == ["FUT-RDLV-00005"]
+    # Truk lain dimajukan/dimundurkan supaya truk 5 (jamnya tetap) langsung dapat bay.
+    assert (plan["tidak_bisa_digeser"], plan["sisa_bentrok"]) == ([], 0)
     assert apply(client, [("FUT-RDLV-00005", "2026-11-01T01:00:00Z")]).status_code == 409
+    only_delay(client)
+    assert client.get(PLAN, params=DAY).json()["tidak_bisa_digeser"] == ["FUT-RDLV-00005"]
 
 
 def test_jadwal_berangkat_yang_sudah_lewat_tidak_digeser(client: TestClient) -> None:
@@ -424,6 +572,7 @@ def test_rentang_terbalik_ditolak(client: TestClient) -> None:
 
 
 def test_jadwal_yang_sudah_lewat_jam_sekarang_tidak_bisa_diterapkan(client: TestClient) -> None:
+    only_delay(client)
     upload(client, gelombang())  # jadwal berangkat truk 5: 04.38 WIB
     g = client.get(PLAN, params=DAY).json()["geser"][0]
     change = [(g["delivery_id"], g["berangkat_baru"])]

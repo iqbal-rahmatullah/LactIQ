@@ -12,7 +12,7 @@ import { DEMO_DAY } from '@/mocks/plant'
 import { useClock } from '@/stores/clock'
 import { useToast } from '@/stores/toast'
 import { BayPlanDialog } from './BayPlanDialog'
-import { bayClash, bayWait, durasi, productionDay, shiftedBy } from './bayPlan'
+import { bayClash, bayWait, durasi, movedText, productionDay, shiftedBy, shiftLabel } from './bayPlan'
 import type { WeekData } from './loaders'
 
 interface Upload {
@@ -37,7 +37,7 @@ function TripCard({ t }: { t: Trip }) {
       {moved !== null && (
         <span className="inline-flex w-fit items-center gap-1 rounded-md bg-violet-soft px-1.5 py-0.5 text-[10px] font-bold text-violet">
           <CalendarClock className="size-2.5" aria-hidden />
-          Berangkat {jamWib(t.planned_departure_time)} (mundur {durasi(moved)})
+          Berangkat {jamWib(t.planned_departure_time)} ({shiftLabel(moved)})
         </span>
       )}
       {t.tiba.jam && (
@@ -147,21 +147,19 @@ export function JadwalTrukPage() {
               </Button>
             }
           >
-            Total {durasi(clash.menit)} menunggu bay di pabrik. LactIQ bisa memundurkan jam berangkat truk yang belum berangkat supaya tiba tepat saat bay
-            kosong.
+            Total {durasi(clash.menit)} menunggu bay di pabrik. LactIQ bisa memajukan truk yang belum berangkat ke bay yang masih kosong atau memundurkannya
+            dari jam ramai, supaya tiba tepat saat bay kosong.
           </Banner>
         ) : (
           <Banner tone="ok" icon={CircleCheck} title="Tidak ada truk yang antre bay minggu ini">
-            {clash.digeser
-              ? `${num(clash.digeser)} truk berangkat lebih lambat dari jadwal awal supaya bay tidak bentrok.`
-              : 'Setiap truk tiba saat bay kosong.'}
+            {movedText(clash.maju, clash.mundur) ?? 'Setiap truk tiba saat bay kosong.'}
           </Banner>
         ))}
       <Card>
         <CardTitle
           icon={CalendarDays}
           title={`Minggu ${hariLabel(days[0])} – ${hariLabel(days[6])} Nov`}
-          sub="Jam SJ = ETA surat jalan. Biru = perkiraan tiba LactIQ (rentang 80%). Hijau = perkiraan susu siap dipakai. Kuning = perkiraan antre bay. Ungu = berangkat lebih lambat dari jadwal awal."
+          sub="Jam SJ = ETA surat jalan. Biru = perkiraan tiba LactIQ (rentang 80%). Hijau = perkiraan susu siap dipakai. Kuning = perkiraan antre bay. Ungu = jam berangkat digeser dari jadwal awal (maju atau mundur)."
           right={
             <span className="flex flex-wrap gap-2">
               <ButtonLink to={`?mulai=${addDays(mulai, -7)}`} variant="secondary" size="sm" icon={ChevronLeft}>

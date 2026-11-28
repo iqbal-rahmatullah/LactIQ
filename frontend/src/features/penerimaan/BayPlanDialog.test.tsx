@@ -31,6 +31,7 @@ const plan = (p: Partial<BayPlan> = {}): BayPlan => ({
   sisa_antre_mnt: 0,
   susu_siap_geser_mnt: 0,
   tidak_bisa_digeser: [],
+  batas_maju_mnt: 60,
   geser: [
     geser('FUT-RDLV-00005', '2026-10-31T21:38:00Z', '2026-10-31T22:11:00Z', 29), // 04.38 → 05.11 WIB
     geser('FUT-RDLV-00006', '2026-10-31T21:40:00Z', '2026-10-31T22:05:00Z', 25), // 04.40 → 05.05 WIB
@@ -80,10 +81,20 @@ describe('Dialog atur jam berangkat', () => {
     expect(onApplied).not.toHaveBeenCalled()
   })
 
-  it('jam lebih awal dari jadwal sekarang ditandai', () => {
+  it('jam yang diubah PPIC ke lebih awal dari jadwal sekarang tampil sebagai maju', () => {
     render(<BayPlanDialog plan={plan()} onClose={() => {}} onApplied={() => {}} />)
     fireEvent.change(timeInput('FUT-RDLV-00005'), { target: { value: '2026-11-01T04:30' } })
-    expect(screen.getByText('Lebih awal 8 mnt')).toBeInTheDocument()
+    expect(screen.getByText('Maju 8 mnt')).toBeInTheDocument()
+  })
+
+  it('truk yang dimajukan ke bay kosong: maju, tidak antre, dan ringkasan dua arah', () => {
+    const maju = { ...geser('FUT-RDLV-00001', '2026-10-31T21:30:00Z', '2026-10-31T21:10:00Z', 0), eta_baru: '2026-10-31T22:40:00Z' } // 04.30 → 04.10 WIB
+    render(<BayPlanDialog plan={plan({ geser: [maju, plan().geser[0]], susu_siap_geser_mnt: -6.5 })} onClose={() => {}} onApplied={() => {}} />)
+    expect(screen.getByText('Maju 20 mnt')).toBeInTheDocument()
+    expect(screen.getByText('Tidak antre')).toBeInTheDocument()
+    expect(screen.getByText('1 truk lebih awal · 1 truk lebih lambat')).toBeInTheDocument()
+    expect(screen.getByText('−6,5 mnt')).toBeInTheDocument() // susu siap rata-rata lebih awal
+    expect(screen.getByText(/dimajukan ke bay yang masih kosong \(paling banyak 60 mnt\)/)).toBeInTheDocument()
   })
 
   it('mengosongkan isian jam kembali ke usulan LactIQ', () => {

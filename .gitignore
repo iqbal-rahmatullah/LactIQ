@@ -10,6 +10,7 @@ secrets/*
 # Data mitra mentah (rahasia)
 data/raw/
 dataset/
+contoh-upload/*.xlsx
 *.xlsx
 !**/templates/*.xlsx
 

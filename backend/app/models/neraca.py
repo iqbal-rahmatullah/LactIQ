@@ -18,6 +18,7 @@ class NeracaDay(Base):
     trucks: Mapped[int]
     received_l: Mapped[float]  # 03: volume resmi truk yang selesai degassing hari itu
     sfp_in_l: Mapped[float]  # 02: Storage Filled di tangki simpan
+    sfp_milk_l: Mapped[float | None]  # sfp_in_l dalam setara susu segar (None = impor ulang)
     sterilized_l: Mapped[float]  # 02: Sterilizing
     filled_l: Mapped[float]  # 01: baris Filling yang Running (baik + reject + sampel)
     good_l: Mapped[float]

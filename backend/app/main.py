@@ -5,17 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routers import (
-    health,
-    master,
-    neraca,
-    plans,
-    schedule,
-    schedules,
-    tankers,
-    trace,
-    trucks,
-)
+from app.api.routers import health, master, neraca, plans, schedule, tankers, tanks, trucks
 from app.core.config import get_settings
 from app.core.errors import Conflict, ImportFailed, Invalid, NotFound
 
@@ -45,10 +35,9 @@ app.include_router(trucks.router, prefix="/api")
 app.include_router(plans.router, prefix="/api")
 app.include_router(tankers.router, prefix="/api")
 app.include_router(master.router, prefix="/api")
-app.include_router(schedules.router, prefix="/api")
 app.include_router(neraca.router, prefix="/api")
-app.include_router(trace.router, prefix="/api")
 app.include_router(schedule.router, prefix="/api")
+app.include_router(tanks.router, prefix="/api")
 
 
 @app.exception_handler(ImportFailed)

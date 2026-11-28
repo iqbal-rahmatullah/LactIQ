@@ -34,23 +34,6 @@ export interface Pipe {
   name: string
 }
 
-export type OrderStatus = 'terjadwal' | 'berjalan' | 'selesai' | 'berisiko'
-
-export interface Order {
-  id: string
-  sku: string
-  qtyPack: number
-  priority: 1 | 2 | 3
-  fillers: string[]
-  route: string[]
-  due: string
-  start: string
-  end: string
-  status: OrderStatus
-  progress: number
-  color: string
-}
-
 export type TruckStatus = 'terjadwal' | 'perjalanan' | 'datang' | 'lab' | 'bongkar' | 'selesai' | 'ditolak' | 'telat'
 
 export interface Truck {
@@ -93,14 +76,4 @@ export interface GanttGroup {
   title: string
   img: string
   rows: GanttRow[]
-}
-
-export type EventKind = 'downtime' | 'truk' | 'lab' | 'jadwal'
-
-export interface PlantEvent {
-  id: string
-  time: string
-  text: string
-  kind: EventKind
-  tone: 'danger' | 'warn' | 'ok' | 'info'
 }

@@ -86,13 +86,13 @@ export function ProduksiPage() {
               title="Peta aliran · live"
               sub="Jalur produksi dari jadwal berlaku, bay dari truk hari ini. Pilih kampanye untuk menyorot jalurnya."
               right={
-                <label className="flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-[13px] font-bold ring-1 ring-line">
+                <label className="flex items-center gap-2 rounded-xl bg-white px-3 text-[13px] font-bold ring-1 ring-line">
                   <Crosshair className="size-4 text-brand" aria-hidden />
                   <span className="sr-only">Lacak kampanye</span>
                   <select
                     value={orderFilter ?? ''}
                     onChange={(e) => setOrderFilter(e.target.value || null)}
-                    className="cursor-pointer bg-transparent outline-none"
+                    className="cursor-pointer bg-transparent py-2 outline-none"
                   >
                     <option value="">Lacak: semua kampanye</option>
                     {running.map((r) => (

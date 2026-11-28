@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, Invalid, NotFound
 from app.ml.predictor import Predictor
+from app.models.master import Asset, AssetConnection
 from app.models.truck import TruckTrip
 from app.schemas.truck import StageTime, TripOut, TruckEventIn, TruckStatus
 from app.services.receiving import TIMES, predict_frame
@@ -43,6 +44,7 @@ BAYS = ["UB-01", "UB-02", "UB-03", "UB-04"]
 BAY_DIBERESKAN = timedelta(minutes=10)
 # Median riwayat: selesai degassing → timbang keluar.
 KE_TIMBANG_KELUAR = timedelta(minutes=12)
+RAW_TANK = "Raw Milk Tank"
 
 
 def degasser_of(bay: str | None) -> str | None:
@@ -50,6 +52,41 @@ def degasser_of(bay: str | None) -> str | None:
     if bay is None:
         return None
     return "DG-01" if bay in ("UB-01", "UB-02") else "DG-02"
+
+
+def raw_tanks_by_degasser(session: Session) -> dict[str, list[str]]:
+    """Degasser → tangki susu mentah yang dialirinya, menurut pipa master (asset_connections)."""
+    rows = session.execute(
+        select(AssetConnection.source_asset_id, AssetConnection.destination_asset_id)
+        .join(Asset, Asset.asset_id == AssetConnection.destination_asset_id)
+        .where(Asset.asset_type == RAW_TANK)
+        .order_by(AssetConnection.destination_asset_id)
+    )
+    out: dict[str, list[str]] = {}
+    for src, dst in rows:
+        out.setdefault(src, []).append(dst)
+    return out
+
+
+def _pilihan(ids: list[str]) -> str:
+    return ids[0] if len(ids) == 1 else f"{', '.join(ids[:-1])}, atau {ids[-1]}"
+
+
+def checked_tank(session: Session, degasser: str | None, tank: str | None) -> str | None:
+    """Tangki tujuan wajib & harus tersambung ke degasser; degasser tanpa tangki = langsung TH."""
+    tanks = raw_tanks_by_degasser(session).get(degasser or "", [])
+    if not tanks:
+        if tank is not None:
+            raise Invalid(
+                f"Susu dari {degasser} langsung ke thermizer, tidak masuk tangki susu mentah. "
+                "Kosongkan pilihan tangki."
+            )
+        return None
+    if tank is None:
+        raise Invalid(f"Pilih tangki susu mentah tujuan: {_pilihan(tanks)}.")
+    if tank not in tanks:
+        raise Invalid(f"{tank} tidak tersambung ke {degasser}. Pilih {_pilihan(tanks)}.")
+    return tank
 
 
 def frame_of(trips: Sequence[TruckTrip]) -> pd.DataFrame:
@@ -145,6 +182,7 @@ def _to_out(t: TruckTrip, p: pd.Series, now: datetime | None) -> TripOut:
         bay_id=bay,
         bay_pesanan=t.reserved_bay_id,
         degassing_id=t.degassing_id or degasser_of(bay),
+        tank_id=t.tank_id,
         tiba_rentang=band("tiba_lo", "tiba_hi"),
         susu_siap_rentang=band("siap_lo", "siap_hi"),
         lab_result=t.lab_result,
@@ -297,6 +335,8 @@ def apply_event(session: Session, delivery_id: str, ev: TruckEventIn, jam: datet
         t.bay_id = bay
     if ev.jenis == "degassing_mulai":
         t.degassing_id = degasser_of(t.bay_id)
+    if ev.jenis == "degassing_selesai":
+        t.tank_id = checked_tank(session, t.degassing_id, ev.tank_id)
     if ev.jenis == "timbang_keluar":
         if ev.tare_weight_kg is None:
             raise Invalid("Isi berat timbang keluar (truk kosong)")

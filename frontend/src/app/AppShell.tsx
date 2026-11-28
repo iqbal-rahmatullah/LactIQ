@@ -1,8 +1,9 @@
 import { Suspense } from 'react'
 import { Link, NavLink, Outlet, useLocation, useRevalidator } from 'react-router'
-import { Bell, Clock3, FastForward, Milk, Settings } from 'lucide-react'
+import { Clock3, FastForward, Milk, Settings } from 'lucide-react'
 import { LoadingBarContainer } from 'react-top-loading-bar'
 import { cn } from '@/lib/cn'
+import { jamWib } from '@/lib/format'
 import { clockLabel, useClock } from '@/stores/clock'
 import { Toaster } from '@/components/ui/Toaster'
 import { ProposalDialog } from '@/features/produksi/ProposalDialog'
@@ -23,22 +24,26 @@ function Logo() {
   )
 }
 
-/** Jam demo: tombol hari H mencatat jam ini. Maju 15 menit lalu data halaman dimuat ulang. */
+/** Jam demo: tombol hari H mencatat jam ini. Maju 15 menit lalu data halaman dimuat ulang. Di bawah layar lebar hanya jamnya. */
 function DemoClock() {
   const iso = useClock((s) => s.iso)
   const advance = useClock((s) => s.advance)
   const { revalidate } = useRevalidator()
   return (
-    <span className="hidden items-center gap-1.5 rounded-full bg-white py-1 pr-1 pl-3 text-xs font-bold ring-1 ring-line md:flex">
+    <span
+      className="flex items-center gap-1.5 rounded-full bg-white py-1 pr-1 pl-3 text-xs font-bold whitespace-nowrap ring-1 ring-line"
+      title={`Jam demo: ${clockLabel(iso)}`}
+    >
       <Clock3 className="size-4 text-brand" aria-hidden />
-      {clockLabel(iso)}
+      <span className="hidden xl:inline">{clockLabel(iso)}</span>
+      <span className="xl:hidden">{jamWib(iso)}</span>
       <button
         type="button"
         onClick={() => {
           advance(15)
           void revalidate()
         }}
-        className="ml-1 flex cursor-pointer items-center gap-1 rounded-full bg-brand-soft px-2 py-1 text-brand hover:bg-brand hover:text-white"
+        className="ml-1 flex cursor-pointer items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1.5 text-brand hover:bg-brand hover:text-white"
         aria-label="Majukan jam demo 15 menit"
       >
         <FastForward className="size-3.5" aria-hidden />
@@ -94,7 +99,7 @@ export function AppShell() {
                     end={item.to === '/'}
                     className={({ isActive: a }) =>
                       cn(
-                        'flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold transition',
+                        'flex items-center gap-2 rounded-full px-3 py-2 text-sm font-bold transition xl:px-4',
                         a || isActive(item, pathname) ? 'bg-brand-soft text-brand' : 'text-muted hover:text-ink',
                       )
                     }
@@ -107,14 +112,6 @@ export function AppShell() {
             </nav>
             <div className="ml-auto flex items-center gap-2 lg:ml-0">
               <DemoClock />
-              <button
-                type="button"
-                className="relative grid size-10 cursor-pointer place-items-center rounded-full bg-white ring-1 ring-line hover:text-brand"
-                aria-label="Notifikasi, 3 baru"
-              >
-                <Bell className="size-[18px]" />
-                <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-danger ring-2 ring-white" />
-              </button>
               <NavLink
                 to={SETTINGS.to}
                 className={({ isActive: a }) =>
@@ -125,7 +122,7 @@ export function AppShell() {
               >
                 <Settings className="size-[18px]" />
               </NavLink>
-              <span className="hidden items-center gap-2 rounded-full bg-white py-1 pr-3 pl-1 ring-1 ring-line sm:flex">
+              <span className="hidden items-center gap-2 rounded-full bg-white py-1 pr-3 pl-1 ring-1 ring-line sm:flex lg:hidden xl:flex">
                 <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-xs font-extrabold text-brand">PP</span>
                 <span className="text-xs leading-tight font-bold">
                   PPIC

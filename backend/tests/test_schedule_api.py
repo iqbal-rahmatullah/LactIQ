@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_session
 from app.main import app
 from app.ml.predictor import Predictor
+from app.models.master import Asset
 from app.services import schedule as schedule_service
 from app.services.receiving import get_history, get_predictor
 from app.solver.data import Params
@@ -148,6 +149,7 @@ def test_mesin_berhenti_usulan_lalu_jalan_lagi(client: TestClient) -> None:
     assert r.status_code == 200, r.text
     dt, usulan = r.json()["downtime"], r.json()["usulan"]
     assert dt["sumber_perkiraan"].startswith("median")  # perkiraan selesai dari riwayat
+    assert dt["dijadwalkan"] is True
     assert _utc(dt["perkiraan_selesai"]) - stop == timedelta(minutes=first["median_menit"])
     assert usulan is not None and usulan["alasan"] == "mesin_berhenti"
     assert "dijeda" in {c["jenis"] for c in usulan["perubahan"]}
@@ -210,3 +212,46 @@ def test_tampilan_jadwal_usulan_seret_dan_telusur(client: TestClient) -> None:
     )
     assert tr.status_code == 200, tr.text
     assert tr.json()["dipakai"] == [] and tr.json()["sisa_l"] == tr.json()["volume_l"]
+
+
+def test_aset_di_luar_penjadwal_bisa_berhenti_tanpa_usulan(
+    client: TestClient, db_session: Session
+) -> None:
+    """Degasser (receiving) tidak dijadwalkan CP-SAT: berhentinya dicatat, tanpa usulan jadwal."""
+    db_session.add(
+        Asset(
+            asset_id="DG-01",
+            asset_type="Degassing",
+            asset_name="Degasser 1",
+            compatible_product_family=[],
+        )
+    )
+    db_session.flush()
+    setup(client, n_trucks=40, packs=60_000)
+    generate(client)
+    jam = {"sekarang": "2026-11-01T10:00:00"}
+    body = {
+        "aset": "DG-01",
+        "alasan": "Bocor",
+        "mulai": "2026-11-01T10:00:00",
+        "catatan": "Pipa UB-01>DG-01",
+    }
+    r = client.post("/api/schedule/weeks/1/downtime", json=body, params=jam)
+    assert r.status_code == 200, r.text
+    dt = r.json()["downtime"]
+    assert r.json()["usulan"] is None
+    assert dt["jenis"] == "Degassing" and dt["catatan"] == "Pipa UB-01>DG-01"
+    assert dt["dijadwalkan"] is False
+    assert [d["aset"] for d in client.get("/api/schedule/weeks/1/downtime").json()] == ["DG-01"]
+    # penjadwal tetap jalan dengan downtime di luar jangkauannya
+    assert client.post("/api/schedule/weeks/1/generate").status_code == 200
+    done = client.post(
+        f"/api/schedule/downtime/{dt['id']}/selesai",
+        json={"selesai": "2026-11-01T12:00:00"},
+        params={"sekarang": "2026-11-01T12:00:00"},
+    )
+    assert done.status_code == 200, done.text
+    assert done.json()["usulan"] is None
+    bad = client.post("/api/schedule/weeks/1/downtime", json={"aset": "XX-99", "alasan": "x"})
+    assert bad.status_code == 422
+    assert "XX-99" in bad.json()["detail"]

@@ -55,8 +55,9 @@ export interface paths {
          * Get Bay Plan
          * @description Usulan jam berangkat baru supaya tidak ada truk yang antre bay.
          *
-         *     Hanya truk yang belum berangkat (dan jadwal berangkatnya belum lewat `sekarang`) yang
-         *     dimundurkan. Jadwal belum berubah sampai PPIC menerapkan usulan.
+         *     Truk yang belum berangkat (dan jadwal berangkatnya belum lewat `sekarang`) dimajukan ke bay
+         *     yang kosong (paling banyak "Batas truk dimajukan" di pengaturan, tidak sebelum `sekarang`)
+         *     atau dimundurkan dari jam ramai. Jadwal belum berubah sampai PPIC menerapkan usulan.
          */
         get: operations["get_bay_plan_api_truck_schedule_bay_plan_get"];
         put?: never;
@@ -78,7 +79,7 @@ export interface paths {
         put?: never;
         /**
          * Apply Bay Plan
-         * @description Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC); hanya boleh mundur.
+         * @description Simpan jam berangkat baru (usulan LactIQ atau hasil ubah PPIC) dalam batas maju.
          *
          *     `sekarang` = jam (demo) saat ini: truk yang jadwal berangkatnya sudah lewat ditolak.
          */
@@ -337,108 +338,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/schedules": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Schedules
-         * @description Jadwal berlaku dan usulan terbaru untuk minggu itu (keduanya bisa kosong).
-         */
-        get: operations["get_schedules_api_schedules_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedules/solve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Solve
-         * @description Susun jadwal kampanye seminggu dari plan mingguan, jadwal truk, dan master.
-         *
-         *     Hasilnya usulan; jadwal berlaku tidak berubah sampai usulan disetujui.
-         */
-        post: operations["post_solve_api_schedules_solve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedules/{version_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Approve
-         * @description Usulan menjadi jadwal berlaku; versi berlaku lama diarsipkan.
-         */
-        post: operations["post_approve_api_schedules__version_id__approve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedules/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Check
-         * @description Periksa jadwal hasil seret manual dengan semua aturan, tanpa menyimpan.
-         */
-        post: operations["post_check_api_schedules_check_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/schedules/draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Draft
-         * @description Simpan jadwal manual sebagai usulan (hanya kalau lolos semua aturan).
-         */
-        post: operations["post_draft_api_schedules_draft_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/neraca": {
         parameters: {
             query?: never;
@@ -459,7 +358,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/trace/campaign": {
+    "/api/neraca/rencana": {
         parameters: {
             query?: never;
             header?: never;
@@ -467,30 +366,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Campaign Trace
-         * @description Truk yang susunya diperkirakan masuk ke kampanye ini (paling lama siap dipakai dulu).
+         * Get Neraca Plan
+         * @description Neraca per hari produksi menurut jadwal produksi yang berlaku minggu itu.
+         *
+         *     404 kalau jadwal produksi minggu itu belum disusun (`POST /api/schedule/weeks/{week}/generate`).
          */
-        get: operations["get_campaign_trace_api_trace_campaign_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/trace/truck": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Truck Trace
-         * @description Kampanye yang mungkin memakai susu truk ini (untuk tahan produk / recall).
-         */
-        get: operations["get_truck_trace_api_trace_truck_get"];
+        get: operations["get_neraca_plan_api_neraca_rencana_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -810,6 +691,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tanks/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Raw Tanks
+         * @description Isi tiap tangki susu mentah pada `sekarang` (jam demo; tanpa zona = WIB).
+         *
+         *     Masuk = tercatat (tombol Selesai degassing + tangki). Keluar = perkiraan dari tarikan
+         *     thermizer di jadwal berlaku minggu itu, susu paling lama siap dipakai dulu; susu DG-02
+         *     langsung ke thermizer, jadi tidak masuk tangki.
+         */
+        get: operations["get_raw_tanks_api_tanks_raw_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -891,6 +796,8 @@ export interface components {
             susu_siap_geser_mnt: number;
             /** Tidak Bisa Digeser */
             tidak_bisa_digeser: string[];
+            /** Batas Maju Mnt */
+            batas_maju_mnt: number;
             /** Geser */
             geser: components["schemas"]["BayShiftOut"][];
         };
@@ -906,7 +813,8 @@ export interface components {
         };
         /**
          * BayShiftOut
-         * @description Satu truk yang diusulkan berangkat lebih lambat supaya tidak antre bay.
+         * @description Satu truk yang diusulkan berangkat lebih awal (ke bay yang kosong) atau lebih lambat (dari
+         *     jam ramai) supaya tidak ada truk yang antre bay.
          */
         BayShiftOut: {
             /** Delivery Id */
@@ -953,19 +861,6 @@ export interface components {
             /** File */
             file: string;
         };
-        /** CampaignIn */
-        CampaignIn: {
-            /** Path Id */
-            path_id: string;
-            /** Cairan */
-            cairan: string;
-            /** Mulai Menit */
-            mulai_menit: number;
-            /** Selesai Menit */
-            selesai_menit: number;
-            /** Runs */
-            runs: components["schemas"]["RunIn"][];
-        };
         /** CampaignOut */
         CampaignOut: {
             /** No */
@@ -995,14 +890,6 @@ export interface components {
              * Format: date-time
              */
             cip_selesai: string;
-        };
-        /** CampaignTrace */
-        CampaignTrace: {
-            kampanye: components["schemas"]["VersionCampaignOut"];
-            /** Nama */
-            nama: string;
-            /** Sumber */
-            sumber: components["schemas"]["SourceShare"][];
         };
         /** CekOut */
         CekOut: {
@@ -1036,12 +923,6 @@ export interface components {
             /** Pack */
             pack: number;
         };
-        /** CheckOut */
-        CheckOut: {
-            /** Pelanggaran */
-            pelanggaran: components["schemas"]["ViolationOut"][];
-            metrik: components["schemas"]["Metrics"];
-        };
         /** ConnectionBody */
         ConnectionBody: {
             /** Connection Id */
@@ -1054,18 +935,6 @@ export interface components {
             max_flow_lph?: number | null;
             /** Flow Type */
             flow_type: string;
-        };
-        /** CurvePoint */
-        CurvePoint: {
-            /**
-             * Jam
-             * Format: date-time
-             */
-            jam: string;
-            /** Siap L */
-            siap_l: number;
-            /** Pakai L */
-            pakai_l: number;
         };
         /** DecisionResult */
         DecisionResult: {
@@ -1128,6 +997,8 @@ export interface components {
             catatan: string;
             /** Usulan Id */
             usulan_id: number | null;
+            /** Dijadwalkan */
+            dijadwalkan: boolean;
         };
         /** DowntimeReasonOut */
         DowntimeReasonOut: {
@@ -1171,16 +1042,6 @@ export interface components {
             dasar_id: number;
             /** Geser */
             geser: components["schemas"]["GeserIn"][];
-        };
-        /**
-         * DraftIn
-         * @description Jadwal hasil seret manual, berdasar versi `dasar_id`.
-         */
-        DraftIn: {
-            /** Dasar Id */
-            dasar_id: number;
-            /** Kampanye */
-            kampanye: components["schemas"]["CampaignIn"][];
         };
         /** ExtraTruck */
         ExtraTruck: {
@@ -1403,6 +1264,12 @@ export interface components {
              * Format: date-time
              */
             siap: string;
+            /** Tangki Id */
+            tangki_id: string | null;
+            /** Langsung */
+            langsung: boolean;
+            /** Tercatat */
+            tercatat: boolean;
             /** Dipakai */
             dipakai: components["schemas"]["PakaiTrukOut"][];
             /** Dipakai Mulai */
@@ -1475,35 +1342,6 @@ export interface components {
              * @enum {integer}
              */
             blok: 1 | 2;
-        };
-        /** Metrics */
-        Metrics: {
-            /** Cakupan Pack */
-            cakupan_pack: number;
-            /** Cakupan Liter */
-            cakupan_liter: number;
-            /** Sku Penuh */
-            sku_penuh: number;
-            /** Sku Total */
-            sku_total: number;
-            /** Kampanye */
-            kampanye: number;
-            /** Ganti Jam */
-            ganti_jam: number;
-            /** Filler Jalan Jam */
-            filler_jalan_jam: number;
-            /** Susu Sisa Min L */
-            susu_sisa_min_l: number | null;
-            /** Susu Buang L */
-            susu_buang_l: number;
-            /** Cakupan Greedy */
-            cakupan_greedy: number | null;
-            /** Batas Atas */
-            batas_atas: number | null;
-            /** Status Solver */
-            status_solver: string;
-            /** Detik */
-            detik: number;
         };
         /** MetrikOut */
         MetrikOut: {
@@ -1669,6 +1507,8 @@ export interface components {
             received_l: number;
             /** Sfp In L */
             sfp_in_l: number;
+            /** Sfp Milk L */
+            sfp_milk_l: number | null;
             /** Sterilized L */
             sterilized_l: number;
             /** Filled L */
@@ -1683,6 +1523,59 @@ export interface components {
             good_packs: number;
             /** Complete */
             complete: boolean;
+        };
+        /**
+         * NeracaPlanDay
+         * @description Satu hari produksi (06.00–06.00) menurut jadwal produksi yang berlaku.
+         */
+        NeracaPlanDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Trucks */
+            trucks: number;
+            /** Received L */
+            received_l: number;
+            /** Thermizer L */
+            thermizer_l: number;
+            /** Sfp In L */
+            sfp_in_l: number;
+            /** Filled L */
+            filled_l: number;
+            /** Packs */
+            packs: number;
+            /** Surplus L */
+            surplus_l: number;
+            /** Raw Start L */
+            raw_start_l: number;
+            /** Raw End L */
+            raw_end_l: number;
+            /** Raw Min L */
+            raw_min_l: number;
+            /** Raw Max L */
+            raw_max_l: number;
+            /** Raw Over H */
+            raw_over_h: number;
+        };
+        /** NeracaPlanOut */
+        NeracaPlanOut: {
+            /** Week */
+            week: number;
+            /** Run Id */
+            run_id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Stock L */
+            stock_l: number;
+            /** Raw Capacity L */
+            raw_capacity_l: number;
+            /** Days */
+            days: components["schemas"]["NeracaPlanDay"][];
         };
         /**
          * OrderOut
@@ -1721,24 +1614,6 @@ export interface components {
             nama: string;
             /** Liter */
             liter: number;
-        };
-        /**
-         * PathOut
-         * @description Satu jalur: sterilizer → aseptic tank → filler.
-         */
-        PathOut: {
-            /** Path Id */
-            path_id: string;
-            /** Sterilizer */
-            sterilizer: string;
-            /** Aseptic Tank */
-            aseptic_tank: string;
-            /** Fillers */
-            fillers: string[];
-            /** Gap Min */
-            gap_min: number;
-            /** Hold Min */
-            hold_min: number;
         };
         /** PelanggaranOut */
         PelanggaranOut: {
@@ -1806,6 +1681,66 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** RawTankOut */
+        RawTankOut: {
+            /** Tank Id */
+            tank_id: string;
+            /** Nama */
+            nama: string;
+            /** Degasser */
+            degasser: string[];
+            /** Kapasitas L */
+            kapasitas_l: number | null;
+            /** Batas Diam Jam */
+            batas_diam_jam: number | null;
+            /** Isi L */
+            isi_l: number;
+            /** Persen */
+            persen: number;
+            /** Masuk L */
+            masuk_l: number;
+            /** Keluar L */
+            keluar_l: number;
+            /** Umur Tertua Jam */
+            umur_tertua_jam: number | null;
+            /** Truk */
+            truk: components["schemas"]["RawTankTruckOut"][];
+            /** Peringatan */
+            peringatan: string[];
+        };
+        /**
+         * RawTankTruckOut
+         * @description Truk yang susunya masih di tangki: jam & volume masuk tercatat, sisa perkiraan.
+         */
+        RawTankTruckOut: {
+            /** Delivery Id */
+            delivery_id: string;
+            /** Farm Id */
+            farm_id: string;
+            /**
+             * Masuk
+             * Format: date-time
+             */
+            masuk: string;
+            /** Volume L */
+            volume_l: number;
+            /** Sisa L */
+            sisa_l: number;
+        };
+        /** RawTanksOut */
+        RawTanksOut: {
+            /**
+             * Sekarang
+             * Format: date-time
+             */
+            sekarang: string;
+            /** Jadwal Id */
+            jadwal_id: number | null;
+            /** Tangki */
+            tangki: components["schemas"]["RawTankOut"][];
+            /** Catatan */
+            catatan: string[];
+        };
         /** Reduction */
         Reduction: {
             /** Sku Id */
@@ -1826,26 +1761,6 @@ export interface components {
             /** Alasan */
             alasan: string;
         };
-        /** RunIn */
-        RunIn: {
-            /** Sku Id */
-            sku_id: string;
-            /** Filler */
-            filler: string;
-            /** Menit */
-            menit: number;
-        };
-        /** RunOut */
-        RunOut: {
-            /** Sku Id */
-            sku_id: string;
-            /** Filler */
-            filler: string;
-            /** Menit */
-            menit: number;
-            /** Packs */
-            packs: number;
-        };
         /** RunVersiOut */
         RunVersiOut: {
             /** Sku Id */
@@ -1856,11 +1771,6 @@ export interface components {
             menit: number;
             /** Packs */
             packs: number;
-        };
-        /** ScheduleBundle */
-        ScheduleBundle: {
-            berlaku: components["schemas"]["ScheduleVersionOut"] | null;
-            usulan: components["schemas"]["ScheduleVersionOut"] | null;
         };
         /** ScheduleOut */
         ScheduleOut: {
@@ -1899,59 +1809,6 @@ export interface components {
             /** Usulan Menunggu */
             usulan_menunggu: number[];
         };
-        /** ScheduleVersionOut */
-        ScheduleVersionOut: {
-            /** Id */
-            id: number;
-            /** Minggu */
-            minggu: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "usulan" | "berlaku" | "arsip";
-            /**
-             * Sumber
-             * @enum {string}
-             */
-            sumber: "penjadwal" | "manual";
-            /** Induk Id */
-            induk_id: number | null;
-            /** Basi */
-            basi: boolean;
-            /**
-             * Dibuat
-             * Format: date-time
-             */
-            dibuat: string;
-            /** Disetujui */
-            disetujui: string | null;
-            /**
-             * Mulai
-             * Format: date-time
-             */
-            mulai: string;
-            /**
-             * Selesai
-             * Format: date-time
-             */
-            selesai: string;
-            /** Jalur */
-            jalur: components["schemas"]["PathOut"][];
-            /** Kampanye */
-            kampanye: components["schemas"]["VersionCampaignOut"][];
-            /** Nama Cairan */
-            nama_cairan: {
-                [key: string]: string;
-            };
-            /** Sku */
-            sku: components["schemas"]["SkuCover"][];
-            /** Kurva */
-            kurva: components["schemas"]["CurvePoint"][];
-            metrik: components["schemas"]["Metrics"];
-            /** Catatan */
-            catatan: string[];
-        };
         /**
          * SettingsBody
          * @description Aturan & batas. Kunci = field `stores/settings.ts`; batas sama dengan isian di layar.
@@ -1972,6 +1829,11 @@ export interface components {
              * @default 30
              */
             late_tolerance_min: number;
+            /**
+             * Truck Advance Max Min
+             * @default 60
+             */
+            truck_advance_max_min: number;
             /**
              * Lab Duration Mode
              * @default riwayat
@@ -2063,17 +1925,6 @@ export interface components {
              */
             truk: components["schemas"]["ExtraTruck"][];
         };
-        /** SkuCover */
-        SkuCover: {
-            /** Sku Id */
-            sku_id: string;
-            /** Nama */
-            nama: string;
-            /** Target */
-            target: number;
-            /** Terjadwal */
-            terjadwal: number;
-        };
         /** SkuCoverOut */
         SkuCoverOut: {
             /** Sku Id */
@@ -2084,30 +1935,6 @@ export interface components {
             target: number;
             /** Terjadwal */
             terjadwal: number;
-        };
-        /** SlotOut */
-        SlotOut: {
-            /** Filler */
-            filler: string;
-            /**
-             * Jenis
-             * @enum {string}
-             */
-            jenis: "siap" | "isi" | "ganti";
-            /**
-             * Mulai
-             * Format: date-time
-             */
-            mulai: string;
-            /**
-             * Selesai
-             * Format: date-time
-             */
-            selesai: string;
-            /** Sku Id */
-            sku_id: string | null;
-            /** Packs */
-            packs: number;
         };
         /** SlotVersiOut */
         SlotVersiOut: {
@@ -2147,6 +1974,12 @@ export interface components {
             liter: number;
             /** Porsi */
             porsi: number;
+            /** Tangki Id */
+            tangki_id: string | null;
+            /** Langsung */
+            langsung: boolean;
+            /** Tercatat */
+            tercatat: boolean;
         };
         /** StageTime */
         StageTime: {
@@ -2248,6 +2081,8 @@ export interface components {
             bay_pesanan: string | null;
             /** Degassing Id */
             degassing_id: string | null;
+            /** Tank Id */
+            tank_id: string | null;
             /** Tiba Rentang */
             tiba_rentang: [
                 string,
@@ -2287,40 +2122,8 @@ export interface components {
             gross_weight_kg?: number | null;
             /** Tare Weight Kg */
             tare_weight_kg?: number | null;
-        };
-        /** TruckTrace */
-        TruckTrace: {
-            /** Delivery Id */
-            delivery_id: string;
-            /** Farm Id */
-            farm_id: string;
-            /** Volume L */
-            volume_l: number;
-            /**
-             * Siap
-             * Format: date-time
-             */
-            siap: string;
-            /** Dipakai */
-            dipakai: components["schemas"]["TruckUse"][];
-            /** Dipakai Mulai */
-            dipakai_mulai: string | null;
-            /** Dipakai Selesai */
-            dipakai_selesai: string | null;
-            /** Sisa L */
-            sisa_l: number;
-            /** Pack Ditahan */
-            pack_ditahan: number;
-            /** Pack Satu Hari */
-            pack_satu_hari: number;
-        };
-        /** TruckUse */
-        TruckUse: {
-            kampanye: components["schemas"]["VersionCampaignOut"];
-            /** Nama */
-            nama: string;
-            /** Liter */
-            liter: number;
+            /** Tank Id */
+            tank_id?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2334,53 +2137,6 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
-        };
-        /** VersionCampaignOut */
-        VersionCampaignOut: {
-            /** Kode */
-            kode: string;
-            /** Path Id */
-            path_id: string;
-            /** Cairan */
-            cairan: string;
-            /**
-             * Mulai
-             * Format: date-time
-             */
-            mulai: string;
-            /**
-             * Selesai
-             * Format: date-time
-             */
-            selesai: string;
-            /**
-             * Cip Selesai
-             * Format: date-time
-             */
-            cip_selesai: string;
-            /** Mulai Menit */
-            mulai_menit: number;
-            /** Selesai Menit */
-            selesai_menit: number;
-            /** Susu L */
-            susu_l: number;
-            /** Packs */
-            packs: number;
-            /** Runs */
-            runs: components["schemas"]["RunOut"][];
-            /** Slots */
-            slots: components["schemas"]["SlotOut"][];
-        };
-        /** ViolationOut */
-        ViolationOut: {
-            /** Aturan */
-            aturan: string;
-            /** Pesan */
-            pesan: string;
-            /** Aset */
-            aset: string | null;
-            /** Jam */
-            jam: string | null;
         };
         /** WeeklyImportResult */
         WeeklyImportResult: {
@@ -3005,166 +2761,6 @@ export interface operations {
             };
         };
     };
-    get_schedules_api_schedules_get: {
-        parameters: {
-            query: {
-                minggu: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScheduleBundle"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_solve_api_schedules_solve_post: {
-        parameters: {
-            query: {
-                minggu: number;
-                sekarang?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScheduleVersionOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_approve_api_schedules__version_id__approve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                version_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScheduleVersionOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_check_api_schedules_check_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DraftIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CheckOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_draft_api_schedules_draft_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DraftIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ScheduleVersionOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_neraca_api_neraca_get: {
         parameters: {
             query?: never;
@@ -3185,12 +2781,10 @@ export interface operations {
             };
         };
     };
-    get_campaign_trace_api_trace_campaign_get: {
+    get_neraca_plan_api_neraca_rencana_get: {
         parameters: {
             query: {
                 minggu: number;
-                kode: string;
-                sekarang?: string | null;
             };
             header?: never;
             path?: never;
@@ -3204,40 +2798,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CampaignTrace"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_truck_trace_api_trace_truck_get: {
-        parameters: {
-            query: {
-                minggu: number;
-                delivery_id: string;
-                sekarang?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TruckTrace"];
+                    "application/json": components["schemas"]["NeracaPlanOut"];
                 };
             };
             /** @description Validation Error */
@@ -3799,6 +3360,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JejakTrukOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_raw_tanks_api_tanks_raw_get: {
+        parameters: {
+            query?: {
+                sekarang?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawTanksOut"];
                 };
             };
             /** @description Validation Error */

@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 from pydantic import ValidationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict, ImportFailed, NotFound
@@ -73,9 +73,26 @@ def read_targets(content: bytes) -> list[WeeklyTargetRow]:
 
 
 def save_targets(session: Session, rows: list[WeeklyTargetRow]) -> WeeklyImportResult:
+    """Ganti target satu minggu. Keputusan lama minggu ini batal (hasil mundurnya di minggu depan
+    dibuang); hasil mundur dari minggu lalu yang masuk minggu ini tetap ikut target baru."""
     week = rows[0].week
+    carried = {
+        t.sku_id: (t.carried_packs, t.carried_from_week, t.decision_id)
+        for t in session.scalars(select(WeeklyTarget).where(WeeklyTarget.week == week))
+        if t.carried_packs
+    }
     session.execute(delete(WeeklyTarget).where(WeeklyTarget.week == week))
-    session.add_all(WeeklyTarget(**r.model_dump()) for r in rows)
+    session.execute(
+        update(WeeklyTarget)
+        .where(WeeklyTarget.week == week + 1, WeeklyTarget.carried_from_week == week)
+        .values(carried_packs=0, carried_from_week=None, decision_id=None)
+    )
+    # ponytail: SKU yang hilang dari file baru ikut membuang hasil mundurnya (sama seperti decide).
+    for r in rows:
+        t = WeeklyTarget(**r.model_dump())
+        if r.sku_id in carried:
+            t.carried_packs, t.carried_from_week, t.decision_id = carried[r.sku_id]
+        session.add(t)
     session.flush()
     return WeeklyImportResult(
         minggu=week,

@@ -52,12 +52,14 @@ export function TrukPage() {
           title={`Truk tangki ${farm}`}
           sub={`${rows.length} tanker`}
           right={
-            <Segmented
-              label="Pilih farm"
-              value={farm}
-              onChange={setFarm}
-              options={FARMS.map((f) => ({ value: f, label: `${f} · ${tankers.filter((t) => t.farm_id === f).length}` }))}
-            />
+            <div className="max-w-full overflow-x-auto">
+              <Segmented
+                label="Pilih farm"
+                value={farm}
+                onChange={setFarm}
+                options={FARMS.map((f) => ({ value: f, label: `${f} · ${tankers.filter((t) => t.farm_id === f).length}` }))}
+              />
+            </div>
           }
         />
         <div className="mb-4 flex flex-wrap items-end gap-2 rounded-2xl bg-bg p-3">
@@ -80,7 +82,12 @@ export function TrukPage() {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-extrabold">{t.tanker_id}</span>
                 {edit?.id === t.tanker_id ? (
-                  <input className={input} aria-label={`Plat ${t.tanker_id}`} value={edit.plate} onChange={(e) => setEdit({ ...edit, plate: e.target.value })} />
+                  <input
+                    className={input}
+                    aria-label={`Plat ${t.tanker_id}`}
+                    value={edit.plate}
+                    onChange={(e) => setEdit({ ...edit, plate: e.target.value })}
+                  />
                 ) : (
                   <span className="text-xs text-muted">{t.plate_no}</span>
                 )}
@@ -90,7 +97,13 @@ export function TrukPage() {
                   Simpan
                 </Button>
               ) : (
-                <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEdit({ id: t.tanker_id, plate: t.plate_no })} aria-label={`Ubah plat ${t.tanker_id}`}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={Pencil}
+                  onClick={() => setEdit({ id: t.tanker_id, plate: t.plate_no })}
+                  aria-label={`Ubah plat ${t.tanker_id}`}
+                >
                   Ubah
                 </Button>
               )}

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import Conflict, Invalid, NotFound
 from app.ml.predictor import Predictor
+from app.models.master import Asset
 from app.models.schedule import AssetDowntime, ScheduleCampaign, ScheduleItem, ScheduleRun
 from app.schemas.schedule import (
     CampaignOut,
@@ -72,8 +73,9 @@ REASON_LABEL = {
 
 def solver_params() -> Params:
     """Parameter solver. Sementara dari master hard-code; nanti dari parameter dinamis."""
-    sec = get_settings().solver_max_seconds
-    return Params(stage_seconds=sec, fix_seconds=min(15.0, sec))
+    s = get_settings()
+    sec = s.solver_max_seconds
+    return Params(stage_seconds=sec, fix_seconds=min(15.0, sec), workers=s.solver_workers)
 
 
 @dataclass
@@ -930,6 +932,8 @@ def _blocks(session: Session, week: int, origin: datetime, p: Params) -> list[Bl
     """Downtime minggu ini → aset diblokir di solver (menit sejak Minggu 06:00 WIB)."""
     out: list[Block] = []
     for d in session.scalars(select(AssetDowntime).where(AssetDowntime.week == week)):
+        if not _scheduled(d.asset_id):
+            continue
         resource, share = block_resource(d.asset_id)
         start = _minutes(d.start, origin)
         end = _minutes(d.end_actual or d.end_estimate, origin)
@@ -937,6 +941,16 @@ def _blocks(session: Session, week: int, origin: datetime, p: Params) -> list[Bl
         if end > 0 and start < p.week_min:
             out.append(Block(resource, start, end, d.asset_id))
     return out
+
+
+def _scheduled(asset: str) -> bool:
+    """Aset/pipa yang dijadwalkan CP-SAT (filler, sterilizer, aseptic tank, thermizer, tangki
+    simpan). Bay, degasser, tangki mentah, separator, cream/premix/mixing di luar jadwal."""
+    try:
+        asset_type(asset)
+    except ValueError:
+        return False
+    return True
 
 
 def _downtime_out(d: AssetDowntime) -> DowntimeOut:
@@ -952,6 +966,7 @@ def _downtime_out(d: AssetDowntime) -> DowntimeOut:
         sumber_perkiraan=d.estimate_source,
         catatan=d.note,
         usulan_id=d.proposal_id,
+        dijadwalkan=_scheduled(d.asset_id),
     )
 
 
@@ -972,11 +987,16 @@ def report_downtime(
     end: datetime | None,
     now: datetime | None = None,
 ) -> DowntimeResult:
-    """Mesin/pipa berhenti: simpan, lalu langsung susun usulan (kalau jadwal minggu ini ada)."""
-    try:
+    """Mesin/pipa berhenti: simpan, lalu langsung susun usulan (kalau jadwal minggu ini ada).
+    Aset di luar jadwal produksi (receiving, separator, cream/premix/mixing) hanya dicatat."""
+    scheduled = _scheduled(body.aset)
+    if scheduled:
         kind = asset_type(body.aset)
-    except ValueError as e:
-        raise Invalid(str(e)) from e
+    else:
+        master = session.get(Asset, body.aset)
+        if master is None:
+            raise Invalid(f"Aset {body.aset} tidak ada di master mesin & pipa")
+        kind = master.asset_type
     now_utc = now or datetime.now(UTC)
     start = start or now_utc
     if end is not None:
@@ -1001,7 +1021,7 @@ def report_downtime(
     session.add(d)
     session.flush()
     proposal = None
-    if _active(session, week) is not None:
+    if scheduled and _active(session, week) is not None:
         note = f"{body.aset} berhenti ({body.alasan}), perkiraan {source}."
         proposal = propose(
             session,
@@ -1038,7 +1058,7 @@ def finish_downtime(
     session.flush()
     proposal = None
     gap = abs((d.end_actual - d.end_estimate).total_seconds()) / 60
-    if gap >= 15 and _active(session, d.week) is not None:
+    if gap >= 15 and _scheduled(d.asset_id) and _active(session, d.week) is not None:
         note = f"{d.asset_id} jalan lagi {gap:.0f} menit dari perkiraan."
         proposal = propose(
             session,

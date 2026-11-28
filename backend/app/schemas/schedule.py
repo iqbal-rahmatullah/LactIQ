@@ -189,6 +189,7 @@ class DowntimeOut(BaseModel):
     sumber_perkiraan: str
     catatan: str
     usulan_id: int | None
+    dijadwalkan: bool  # False = di luar jadwal produksi CP-SAT (receiving, separator, cream/premix)
 
 
 class DowntimeResult(BaseModel):
@@ -343,6 +344,9 @@ class JejakTrukOut(BaseModel):
     farm_id: str
     volume_l: int
     siap: datetime
+    tangki_id: str | None  # tangki susu mentah tercatat (Selesai degassing)
+    langsung: bool  # lewat DG-02: langsung ke thermizer (tercatat)
+    tercatat: bool  # `siap` = jam selesai pompa asli; False = perkiraan saat jadwal disusun
     dipakai: list[PakaiTrukOut]
     dipakai_mulai: datetime | None
     dipakai_selesai: datetime | None

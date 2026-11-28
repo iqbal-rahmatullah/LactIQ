@@ -12,12 +12,9 @@ export interface Downtime {
   apiId?: number
 }
 
-/** Usulan jadwal dari satu kejadian. Terbuka sebagai dialog di mana pun kejadiannya dilaporkan.
- * `jadwal` = usulan nyata dari engine CP-SAT (mesin/pipa berhenti, truk telat/lebih awal, susu kurang). */
-export type Proposal =
-  | { kind: 'jadwal'; title: string; reason: string; data: ScheduleProposal }
-  | { kind: 'truk-telat'; truckId: string; title: string; reason: string; lateMin: number }
-  | { kind: 'lab-gagal'; truckId: string; title: string; reason: string }
+/** Usulan jadwal dari engine CP-SAT (mesin/pipa berhenti, truk telat/lebih awal, susu kurang, susun dari
+ * Neraca). Terbuka sebagai dialog di mana pun kejadiannya dilaporkan. */
+export type Proposal = { kind: 'jadwal'; title: string; reason: string; data: ScheduleProposal }
 
 interface ProductionState {
   machines: Record<string, Machine>
@@ -37,6 +34,8 @@ interface ProductionState {
    * isPipe untuk pipa yang hanya ada di editor (mis. pipa header). */
   markDown: (id: string, d: Downtime, isPipe?: boolean) => void
   markUp: (id: string) => void
+  /** Samakan status berhenti dengan downtime aktif di backend (muat ulang halaman tidak menghapusnya). */
+  syncDowntimes: (active: { id: string; isPipe: boolean; d: Downtime }[]) => void
   propose: (p: Proposal) => void
   /** Terapkan status dari jadwal berlaku + truk; mesin yang ditandai berhenti tetap berhenti. */
   applyLive: (live: Live) => void
@@ -77,6 +76,19 @@ export const useProduction = create<ProductionState>()((set) => ({
       void _machine
       const machines = s.machines[id] ? { ...s.machines, [id]: { ...s.machines[id], status: 'jalan' as MachineStatus } } : s.machines
       return { pipeDown, downtimes, machines }
+    }),
+  syncDowntimes: (active) =>
+    set((s) => {
+      const downtimes: Record<string, Downtime> = {}
+      const pipeDown: Record<string, Downtime> = {}
+      for (const a of active) (a.isPipe ? pipeDown : downtimes)[a.id] = a.d
+      const machines = Object.fromEntries(
+        Object.entries(s.machines).map(([id, m]) => [
+          id,
+          downtimes[id] ? { ...m, status: 'berhenti' as MachineStatus } : s.downtimes[id] ? { ...m, status: 'jalan' as MachineStatus } : m,
+        ]),
+      )
+      return { downtimes, pipeDown, machines }
     }),
   propose: (proposal) => set({ proposal, proposalOpen: true }),
   applyLive: (live) =>

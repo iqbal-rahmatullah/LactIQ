@@ -21,7 +21,7 @@ interface ButtonProps extends ComponentProps<'button'> {
 
 const buttonClass = (variant: ButtonVariant, size: 'sm' | 'md', className?: string) =>
   cn(
-    'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50',
+    'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full font-bold whitespace-nowrap transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50',
     size === 'md' ? 'h-11 px-5 text-sm' : 'h-9 px-4 text-[13px]',
     BTN[variant],
     className,

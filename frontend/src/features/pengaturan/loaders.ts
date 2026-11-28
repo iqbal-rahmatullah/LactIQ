@@ -1,4 +1,5 @@
 import { api, errorText, type PlantConfig, type Tanker } from '@/lib/api'
+import { loadDowntimes } from '@/features/produksi/loaders'
 import { usePlantConfig } from '@/stores/plantConfig'
 
 export interface TankerData {
@@ -34,7 +35,7 @@ export const aturanLoader = plantConfig
 
 /** Isi editor dari server. Ubahan yang belum disimpan tidak ditimpa saat kembali ke halaman ini. */
 export async function mesinPipaLoader(): Promise<PlantData> {
-  const res = await plantConfig()
+  const [res] = await Promise.all([plantConfig(), loadDowntimes()])
   if (res.config) usePlantConfig.getState().load(res.config)
   return res
 }

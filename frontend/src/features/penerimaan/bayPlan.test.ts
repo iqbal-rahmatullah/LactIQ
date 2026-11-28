@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BayShift, Trip } from '@/lib/api'
-import { bayClash, bayWait, changesToApply, durasi, shiftedBy } from './bayPlan'
+import { bayClash, bayWait, changesToApply, durasi, movedText, shiftedBy, shiftLabel } from './bayPlan'
 
 const at = (jam: string | null, asli = false) => ({ jam, asli })
 const trip = (p: Partial<Trip> = {}): Trip =>
@@ -36,7 +36,7 @@ describe('antre bay di jadwal truk', () => {
       trip({ lab_lolos: at('2026-11-11T01:01:20Z', true), masuk_bay: at('2026-11-11T01:02:00Z') }), // 40 detik
       trip({ lab_lolos: at('2026-11-11T01:00:30Z', true), masuk_bay: at('2026-11-11T01:02:00Z') }), // 1,5 mnt
     ]
-    expect(bayClash(trips)).toEqual({ truk: 1, menit: 2, digeser: 0 })
+    expect(bayClash(trips)).toEqual({ truk: 1, menit: 2, maju: 0, mundur: 0 })
   })
 
   it('meringkas truk yang antre ≥ 1 menit dan yang sudah digeser', () => {
@@ -46,7 +46,16 @@ describe('antre bay di jadwal truk', () => {
       trip({ masuk_bay: at(null) }),
       trip({ berangkat_awal: '2026-11-10T20:48:00Z', masuk_bay: at('2026-11-11T01:01:00Z') }),
     ]
-    expect(bayClash(trips)).toEqual({ truk: 1, menit: 25, digeser: 1 })
+    expect(bayClash(trips)).toEqual({ truk: 1, menit: 25, maju: 0, mundur: 1 })
+  })
+
+  it('menulis geser dua arah dalam bahasa sederhana', () => {
+    expect(shiftLabel(-20)).toBe('maju 20 mnt')
+    expect(shiftLabel(75)).toBe('mundur 1 jam 15 mnt')
+    expect(movedText(0, 0)).toBeNull()
+    expect(movedText(0, 2)).toBe('2 truk berangkat lebih lambat dari jadwal awal supaya bay tidak bentrok.')
+    expect(movedText(3, 0)).toBe('3 truk berangkat lebih awal dari jadwal awal supaya bay tidak bentrok.')
+    expect(movedText(1, 2)).toBe('1 truk berangkat lebih awal dan 2 truk lebih lambat dari jadwal awal supaya bay tidak bentrok.')
   })
 
   it('mengirim jam usulan, atau jam ubahan PPIC (WIB), hanya untuk truk yang dicentang', () => {

@@ -1,18 +1,31 @@
-import { api, errorText, type CampaignTrace, type NeracaDay, type Schedule, type TruckTrace } from '@/lib/api'
+import { api, errorText, type CampaignTrace, type NeracaDay, type NeracaPlan, type Schedule, type TruckTrace } from '@/lib/api'
 import { weekOf } from '@/lib/weeks'
 import { useClock } from '@/stores/clock'
 
-export interface NeracaData {
-  days: NeracaDay[]
-  error?: string
-}
+export type NeracaData =
+  | { tampilan: 'realisasi'; days: NeracaDay[]; error?: string }
+  | { tampilan: 'rencana'; minggu: number; plan: NeracaPlan | null; usulan: number | null; error?: string }
+export type RencanaData = Extract<NeracaData, { tampilan: 'rencana' }>
 
-export async function neracaLoader(): Promise<NeracaData> {
+export async function neracaLoader({ request }: { request: Request }): Promise<NeracaData> {
+  if (new URL(request.url).searchParams.get('tampilan') === 'rencana') {
+    const minggu = weekOf(useClock.getState().iso)
+    try {
+      const { data, error, response } = await api.GET('/api/neraca/rencana', { params: { query: { minggu } } })
+      if (data) return { tampilan: 'rencana', minggu, plan: data, usulan: null }
+      if (response.status !== 404) return { tampilan: 'rencana', minggu, plan: null, usulan: null, error: errorText(error) }
+      // 404 = belum ada jadwal berlaku (bukan error): cek usulan yang menunggu persetujuan di Jadwal blok
+      const bundle = await api.GET('/api/schedule/bundle', { params: { query: { minggu } } })
+      return { tampilan: 'rencana', minggu, plan: null, usulan: bundle.data?.usulan?.id ?? null }
+    } catch {
+      return { tampilan: 'rencana', minggu, plan: null, usulan: null, error: errorText(null) }
+    }
+  }
   try {
     const { data, error } = await api.GET('/api/neraca')
-    return data ? { days: data } : { days: [], error: errorText(error) }
+    return data ? { tampilan: 'realisasi', days: data } : { tampilan: 'realisasi', days: [], error: errorText(error) }
   } catch {
-    return { days: [], error: errorText(null) }
+    return { tampilan: 'realisasi', days: [], error: errorText(null) }
   }
 }
 

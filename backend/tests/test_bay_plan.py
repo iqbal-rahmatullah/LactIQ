@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from app.ml.predictor import Predictor
-from app.services.bay_plan import bay_wait, shift_until_free, shifted
+from app.services.bay_plan import bay_wait, shift_both_ways, shift_until_free, shifted
 from app.services.receiving import predict_frame
 
 
@@ -63,3 +63,54 @@ def test_truk_yang_sudah_berangkat_tidak_digeser(tmp_path: Path) -> None:
     assert shift[4] == 0
     assert w1[4] >= 1  # tetap antre: jamnya sudah tidak bisa diubah
     assert (np.delete(w1, 4) < 1).all()
+
+
+def both(
+    tmp_path: Path,
+    advance: float = 60,
+    movable: np.ndarray | None = None,
+    df: pd.DataFrame | None = None,
+) -> tuple[np.ndarray, pd.DataFrame, pd.DataFrame]:
+    frame = gelombang() if df is None else df
+    mask = np.ones(len(frame), dtype=bool) if movable is None else movable
+    return shift_both_ways(
+        frame,
+        lambda f: predict_frame(f, Predictor(tmp_path), now=None),
+        mask,
+        np.where(mask, advance, 0.0),
+    )
+
+
+def test_dua_arah_sebagian_dimajukan_ke_bay_kosong_tanpa_antre(tmp_path: Path) -> None:
+    shift, before, after = both(tmp_path)
+    assert (bay_wait(after) < 1).all()
+    assert (shift < 0).any()  # bay kosong sebelum gelombang dipakai
+    assert (shift >= -60).all()  # batas maju dipatuhi
+    delay, _, after_delay = shift_until_free(
+        gelombang(), lambda f: predict_frame(f, Predictor(tmp_path), now=None), np.ones(8, bool)
+    )
+    assert np.abs(shift).sum() < delay.sum()  # jadwal berubah lebih sedikit
+    ready = (after["degassing_end_time"] - before["degassing_end_time"]).dt.total_seconds().mean()
+    ready_delay = (
+        (after_delay["degassing_end_time"] - before["degassing_end_time"]).dt.total_seconds().mean()
+    )
+    assert ready < ready_delay  # susu siap rata-rata lebih awal dari versi mundur saja
+
+
+def test_dua_arah_tanpa_izin_maju_sama_dengan_mundur_saja(tmp_path: Path) -> None:
+    shift, _, after = both(tmp_path, advance=0)
+    assert (shift >= 0).all()
+    assert (bay_wait(after) < 1).all()
+
+
+def test_dua_arah_truk_yang_sudah_berangkat_tidak_digeser(tmp_path: Path) -> None:
+    movable = np.ones(8, dtype=bool)
+    movable[4] = False
+    shift, _, after = both(tmp_path, movable=movable)
+    assert shift[4] == 0
+    assert (bay_wait(after) < 1).all()  # truk lain memberi jalan: truk 5 tidak antre di pabrik
+
+
+def test_dua_arah_jadwal_yang_tidak_bentrok_tidak_diubah(tmp_path: Path) -> None:
+    shift, _, _ = both(tmp_path, df=gelombang(n=4, jarak=60))
+    assert (shift == 0).all()

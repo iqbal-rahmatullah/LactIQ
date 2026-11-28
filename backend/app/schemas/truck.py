@@ -84,6 +84,7 @@ class TripOut(BaseModel):
     bay_id: str | None  # bay asli, atau perkiraan simulasi
     bay_pesanan: str | None
     degassing_id: str | None
+    tank_id: str | None  # tangki susu mentah tujuan (Selesai degassing); None = DG-02 / belum
     tiba_rentang: tuple[datetime, datetime] | None
     susu_siap_rentang: tuple[datetime, datetime] | None
     lab_result: str | None
@@ -118,17 +119,20 @@ class TruckEventIn(BaseModel):
     bay_id: str | None = Field(default=None, pattern=r"^UB-0[1-4]$")
     gross_weight_kg: float | None = Field(default=None, gt=0)
     tare_weight_kg: float | None = Field(default=None, gt=0)
+    # Selesai degassing: tangki susu mentah tujuan, dicek dengan pipa master di service.
+    tank_id: str | None = None
 
 
 class BayShiftOut(BaseModel):
-    """Satu truk yang diusulkan berangkat lebih lambat supaya tidak antre bay."""
+    """Satu truk yang diusulkan berangkat lebih awal (ke bay yang kosong) atau lebih lambat (dari
+    jam ramai) supaya tidak ada truk yang antre bay."""
 
     delivery_id: str
     farm_id: str
     planned_volume_l: int
     berangkat_lama: datetime
     berangkat_baru: datetime
-    geser_mnt: int
+    geser_mnt: int  # negatif = dimajukan
     eta_baru: datetime  # ETA surat jalan ikut bergeser
     antre_lama_mnt: int  # perkiraan antre bay kalau tidak digeser
     bay_id: str | None
@@ -147,6 +151,7 @@ class BayPlanOut(BaseModel):
     sisa_antre_mnt: int
     susu_siap_geser_mnt: float  # rata-rata perubahan jam susu siap (+ = lebih lambat)
     tidak_bisa_digeser: list[str]  # truk yang tetap antre karena sudah berangkat
+    batas_maju_mnt: int  # dari pengaturan; 0 = hanya boleh mundur
     geser: list[BayShiftOut]
 
 

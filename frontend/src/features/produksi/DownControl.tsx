@@ -8,6 +8,7 @@ import { weekOf } from '@/lib/weeks'
 import { useClock } from '@/stores/clock'
 import { useProduction } from '@/stores/production'
 import { useToast } from '@/stores/toast'
+import { pipeNote } from './loaders'
 
 type Reason = [label: string, minutes: number, n: number]
 
@@ -39,10 +40,11 @@ const PIPE_REASONS = ['Bocor', 'Katup macet']
 const OTHER = 'Lainnya'
 
 /** Aset untuk engine jadwal: pipa `dari>ke` memblokir aset hilirnya (pipa thermizer → tangki
- * simpan = thermizer itu; header ke tangki simpan = seluruh thermizer). */
+ * simpan = thermizer itu; header ke tangki simpan = seluruh thermizer). Pipa baru di editor
+ * berakhiran `#waktu`. */
 const assetOf = (id: string, isPipe: boolean) => {
   if (!isPipe) return id
-  const [from, to] = id.split('>')
+  const [from, to] = id.split('#')[0].split('>')
   if (to === 'SFP') return from.startsWith('TH') ? from : 'GCON-040'
   return to
 }
@@ -77,11 +79,13 @@ function DownForm({ id, isPipe, onDone }: { id: string; isPipe: boolean; onDone:
     try {
       const { data, error } = await api.POST('/api/schedule/weeks/{week}/downtime', {
         params: { path: { week: weekOf(iso) }, query: { sekarang: iso } },
-        body: { aset: assetOf(id, isPipe), alasan: finalReason, mulai: iso, perkiraan_selesai: until, catatan: '' },
+        body: { aset: assetOf(id, isPipe), alasan: finalReason, mulai: iso, perkiraan_selesai: until, catatan: isPipe ? pipeNote(id) : '' },
       })
       if (!data) return push(`${id} belum tercatat berhenti: ${errorText(error)}`, 'danger')
       markDown(id, { start, estimate: end, reason: finalReason, apiId: data.downtime.id }, isPipe)
       if (data.usulan) propose({ kind: 'jadwal', title: `${id} berhenti ${start}–${end}`, reason: finalReason, data: data.usulan })
+      else if (!data.downtime.dijadwalkan)
+        push(`${id} ditandai berhenti. ${isPipe ? 'Pipa' : 'Mesin'} ini di luar jadwal produksi, jadi jadwal tidak disusun ulang.`, 'info')
       else push(`${id} ditandai berhenti. Belum ada jadwal berlaku minggu ini, jadi tidak ada usulan.`, 'info')
       onDone()
     } catch {

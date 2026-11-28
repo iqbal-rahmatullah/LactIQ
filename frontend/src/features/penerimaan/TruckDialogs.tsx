@@ -1,12 +1,29 @@
-import { useState } from 'react'
-import { Ban, CircleCheck, CircleX, Clock3, FlaskConical, Hourglass, Milk, Route, Scale, TestTube, TriangleAlert, Truck as TruckIcon, Warehouse, Wind } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  Ban,
+  CircleCheck,
+  CircleX,
+  Clock3,
+  Container,
+  FlaskConical,
+  Hourglass,
+  Milk,
+  Route,
+  Scale,
+  TestTube,
+  TriangleAlert,
+  Truck as TruckIcon,
+  Warehouse,
+  Wind,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button, ButtonLink, Field, MachineImg, Progress } from '@/components/ui/primitives'
 import { Dialog } from '@/components/ui/Dialog'
 import { Stepper } from '@/components/ui/Stepper'
-import { api, errorText, type Trip, type TruckEventKind } from '@/lib/api'
+import { api, errorText, type RawTank, type Trip, type TruckEventKind } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { jamWib, num } from '@/lib/format'
+import { jamWib, num, pct } from '@/lib/format'
+import { tankFile } from '@/lib/machines'
 import { useClock } from '@/stores/clock'
 import { useSettings } from '@/app/settings'
 import { useToast } from '@/stores/toast'
@@ -83,7 +100,7 @@ function message(jenis: TruckEventKind, t: Trip) {
     case 'degassing_mulai':
       return `${id} mulai degassing di ${t.degassing_id}. Perkiraan susu siap ${at(t.susu_siap.jam)}.`
     case 'degassing_selesai':
-      return `${id} selesai degassing ${at(t.susu_siap.jam)}. Susu masuk pasokan; timbang keluar untuk volume resmi.`
+      return `${id} selesai degassing ${at(t.susu_siap.jam)}, susu ${t.tank_id ? `masuk ${t.tank_id}` : 'langsung ke thermizer'}. Timbang keluar untuk volume resmi.`
     case 'timbang_keluar':
       return `${id} timbang keluar. Volume resmi ${num(t.received_volume_l ?? 0)} L.`
     case 'majukan':
@@ -91,6 +108,89 @@ function message(jenis: TruckEventKind, t: Trip) {
     case 'tidak_datang':
       return `${id} ditandai tidak datang. ${num(t.planned_volume_l)} L dihapus dari hitungan susu.`
   }
+}
+
+type RawState = { tanks: RawTank[] | null; error?: string }
+
+/** Isi tangki susu mentah terkini, dimuat saat dialog Selesai degassing dibuka. */
+function useRawTanks(on: boolean, sekarang: string): RawState {
+  const [state, setState] = useState<RawState>({ tanks: null })
+  useEffect(() => {
+    if (!on) return
+    let live = true
+    api
+      .GET('/api/tanks/raw', { params: { query: { sekarang } } })
+      .then((r) => live && setState(r.data ? { tanks: r.data.tangki } : { tanks: null, error: errorText(r.error) }))
+      .catch(() => live && setState({ tanks: null, error: errorText(null) }))
+    return () => {
+      live = false
+    }
+  }, [on, sekarang])
+  return state
+}
+
+/** Tangki tujuan pompa: hanya tangki yang dialiri degasser truk ini (pipa master); tanpa tangki = langsung thermizer. */
+function TankChoice({
+  dg,
+  need,
+  raw,
+  choices,
+  value,
+  onChange,
+}: {
+  dg: string
+  need: number
+  raw: RawState
+  choices: RawTank[]
+  value: string | null
+  onChange: (id: string) => void
+}) {
+  if (raw.error) return <p className="rounded-2xl bg-danger-soft p-3 text-[13px] font-semibold text-danger">Isi tangki belum termuat: {raw.error}</p>
+  if (!raw.tanks) return <p className="rounded-2xl bg-bg p-3 text-[13px] text-muted">Memuat isi tangki susu mentah…</p>
+  if (!choices.length)
+    return (
+      <p className="flex items-center gap-2 rounded-2xl bg-brand-soft p-3 text-[13px] font-bold text-brand">
+        <Route className="size-4 shrink-0" aria-hidden />
+        Langsung ke thermizer ({dg})
+      </p>
+    )
+  return (
+    <div className="rounded-2xl bg-bg p-3.5">
+      <span className="flex items-center gap-2 text-[11px] font-bold tracking-wide text-muted uppercase">
+        <Container className="size-4" aria-hidden /> Tangki tujuan pompa <span className="text-danger">*</span>
+      </span>
+      <div className="mt-2 flex flex-col gap-2" role="radiogroup" aria-label="Pilih tangki tujuan">
+        {choices.map((t) => {
+          const room = (t.kapasitas_l ?? 0) - t.isi_l
+          return (
+            <button
+              key={t.tank_id}
+              type="button"
+              role="radio"
+              aria-checked={value === t.tank_id}
+              onClick={() => onChange(t.tank_id)}
+              className={cn(
+                'flex cursor-pointer items-center gap-3 rounded-2xl p-2.5 text-left ring-2 transition',
+                value === t.tank_id ? 'bg-brand-soft ring-brand' : 'bg-white ring-line hover:ring-brand/40',
+              )}
+            >
+              <MachineImg file={tankFile('tangki', t.persen)} alt="" className="h-10 w-8 shrink-0" />
+              <span className="min-w-0 flex-1 text-xs">
+                <b className="block text-sm">{t.tank_id}</b>
+                <span className="block text-muted">
+                  Isi {num(t.isi_l)} / {num(t.kapasitas_l ?? 0)} L ({pct(t.persen)})
+                </span>
+                <span className={cn('block font-bold', room >= need ? 'text-ok' : 'text-warn')}>
+                  {room >= need ? `Muat ${num(room)} L lagi` : `Sisa ruang ${num(Math.max(0, room))} L, tidak muat`}
+                </span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-2 text-xs text-muted">Isi = susu yang tercatat masuk, dikurangi perkiraan tarikan thermizer dari jadwal berlaku.</p>
+    </div>
+  )
 }
 
 export function TruckDialog({
@@ -114,6 +214,8 @@ export function TruckDialog({
   const reserved = truck?.bay_pesanan ?? truck?.bay_id
   const [bay, setBay] = useState(reserved && !busyBays[reserved] ? reserved : (BAYS.find((b) => !busyBays[b]) ?? 'UB-01'))
   const [saving, setSaving] = useState(false)
+  const [tank, setTank] = useState<string | null>(null)
+  const raw = useRawTanks(kind === 'susu_siap', now)
   if (!truck || !kind)
     return (
       <Dialog open={false} onClose={onClose} title="">
@@ -129,6 +231,9 @@ export function TruckDialog({
   const needsWeight = (kind === 'timbang_masuk' || kind === 'timbang_keluar') && !kg
   const badTare = kind === 'timbang_keluar' && kg !== null && gross !== null && kg >= gross
   const route = routeOf(kind === 'masuk_bay' ? bay : truck.bay_id)
+  const dg = truck.degassing_id ?? route?.dg ?? '—'
+  const choices = raw.tanks?.filter((t) => t.degasser.includes(dg)) ?? []
+  const needsTank = kind === 'susu_siap' && (!raw.tanks || (choices.length > 0 && !tank))
   const arrived = truck.tiba.asli && truck.tiba.jam
   const save = async () => {
     setSaving(true)
@@ -140,6 +245,7 @@ export function TruckDialog({
           bay_id: kind === 'masuk_bay' ? bay : undefined,
           gross_weight_kg: kind === 'timbang_masuk' && kg ? kg : undefined,
           tare_weight_kg: kind === 'timbang_keluar' && kg ? kg : undefined,
+          tank_id: kind === 'susu_siap' ? (tank ?? undefined) : undefined,
         },
       })
       .catch(() => null)
@@ -171,7 +277,7 @@ export function TruckDialog({
           <Button
             variant={jenis === 'lab_gagal' || jenis === 'tidak_datang' ? 'danger' : 'primary'}
             icon={CircleCheck}
-            disabled={saving || needsWeight || badTare}
+            disabled={saving || needsWeight || badTare || needsTank}
             onClick={save}
           >
             {saving ? 'Menyimpan…' : `Simpan: ${title.toLowerCase()}`}
@@ -184,8 +290,8 @@ export function TruckDialog({
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-danger-soft p-3.5 text-[13px] font-semibold text-danger">
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
           <p className="min-w-48 flex-1">
-            Susu {num(truck.planned_volume_l)} L dari truk ini keluar dari pasokan. LactIQ langsung mengecek kecukupan susu minggu ini; kalau kurang,
-            muncul peringatan merah.
+            Susu {num(truck.planned_volume_l)} L dari truk ini keluar dari pasokan. LactIQ langsung mengecek kecukupan susu minggu ini; kalau kurang, muncul
+            peringatan merah.
           </p>
           <ButtonLink to="/rencana/kecukupan-susu" variant="secondary" size="sm">
             Buka Kecukupan susu
@@ -258,7 +364,11 @@ export function TruckDialog({
               label="Volume resmi"
               value={volume !== null ? `${num(volume)} L` : badTare ? 'Berat keluar harus < berat masuk' : '—'}
               icon={Milk}
-              note={volume !== null ? `Rencana ${num(truck.planned_volume_l)} L · selisih ${volume >= truck.planned_volume_l ? '+' : ''}${num(volume - truck.planned_volume_l)} L` : undefined}
+              note={
+                volume !== null
+                  ? `Rencana ${num(truck.planned_volume_l)} L · selisih ${volume >= truck.planned_volume_l ? '+' : ''}${num(volume - truck.planned_volume_l)} L`
+                  : undefined
+              }
             />
           )}
           {route && (kind === 'masuk_bay' || kind === 'degassing_mulai') && (
@@ -325,7 +435,15 @@ export function TruckDialog({
             />
           )}
           {kind === 'tiba' && truck.bay_pesanan === null && (
-            <Field label="Bay" value="Dipesan otomatis" icon={Warehouse} note="Bay kosong nomor terkecil saat perkiraan lab lolos. Dikonfirmasi saat Masuk bay." />
+            <Field
+              label="Bay"
+              value="Dipesan otomatis"
+              icon={Warehouse}
+              note="Bay kosong nomor terkecil saat perkiraan lab lolos. Dikonfirmasi saat Masuk bay."
+            />
+          )}
+          {kind === 'susu_siap' && (
+            <TankChoice dg={dg} need={truck.received_volume_l ?? truck.planned_volume_l} raw={raw} choices={choices} value={tank} onChange={setTank} />
           )}
           {kind === 'susu_siap' && truck.susu_siap.jam && (
             <Field

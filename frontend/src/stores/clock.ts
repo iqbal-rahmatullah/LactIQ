@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { jamWib } from '@/lib/format'
 import { NOW_ISO } from '@/mocks/plant'
 
@@ -13,13 +14,19 @@ export function addMinutesWib(iso: string, min: number) {
 const dayFmt = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
 export const clockLabel = (iso: string) => `${dayFmt.format(new Date(iso))} · ${jamWib(iso)}`
 
-/** Jam demo (November belum terjadi). Tombol hari H mencatat jam ini sebagai jam klik. */
+/** Jam demo (November belum terjadi). Tombol hari H mencatat jam ini sebagai jam klik. Disimpan per
+ * tab (sessionStorage): muat ulang halaman tidak memundurkan jam ke bawah langkah yang sudah tercatat. */
 interface ClockState {
   iso: string
   advance: (min: number) => void
 }
 
-export const useClock = create<ClockState>()((set) => ({
-  iso: NOW_ISO,
-  advance: (min) => set((s) => ({ iso: addMinutesWib(s.iso, min) })),
-}))
+export const useClock = create<ClockState>()(
+  persist(
+    (set) => ({
+      iso: NOW_ISO,
+      advance: (min) => set((s) => ({ iso: addMinutesWib(s.iso, min) })),
+    }),
+    { name: 'lactiq-jam-demo', storage: createJSONStorage(() => sessionStorage), partialize: (s) => ({ iso: s.iso }) },
+  ),
+)

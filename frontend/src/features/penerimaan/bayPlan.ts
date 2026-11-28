@@ -14,13 +14,31 @@ export function bayWait(t: Trip): number | null {
   return t.lab_lolos.jam && t.masuk_bay.jam ? (new Date(t.masuk_bay.jam).getTime() - new Date(t.lab_lolos.jam).getTime()) / 60_000 : null
 }
 
-/** Menit jam berangkat dimundurkan dari jadwal awal; null kalau tidak digeser. */
+/** Menit jam berangkat digeser dari jadwal awal (negatif = maju); null kalau tidak digeser. */
 export const shiftedBy = (t: Trip) => (t.berangkat_awal ? minutesBetween(t.berangkat_awal, t.planned_departure_time) : null)
 
-/** Truk yang antre bay ≥ 1 menit (jumlah + total menit) dan truk yang sudah digeser. */
+/** "maju 20 mnt" / "mundur 33 mnt". */
+export const shiftLabel = (min: number) => `${min < 0 ? 'maju' : 'mundur'} ${durasi(Math.abs(min))}`
+
+/** Truk yang antre bay ≥ 1 menit (jumlah + total menit) dan truk yang sudah digeser (maju / mundur). */
 export function bayClash(trips: Trip[]) {
   const waits = trips.map(bayWait).filter((w): w is number => w !== null && w >= 1)
-  return { truk: waits.length, menit: Math.round(waits.reduce((a, w) => a + w, 0)), digeser: trips.filter((t) => t.berangkat_awal).length }
+  const moved = trips.map(shiftedBy).filter((m): m is number => m !== null)
+  return {
+    truk: waits.length,
+    menit: Math.round(waits.reduce((a, w) => a + w, 0)),
+    maju: moved.filter((m) => m < 0).length,
+    mundur: moved.filter((m) => m > 0).length,
+  }
+}
+
+/** "1 truk berangkat lebih awal dan 2 truk lebih lambat dari jadwal awal …"; null kalau tidak ada yang digeser. */
+export function movedText(maju: number, mundur: number) {
+  const parts = [
+    maju && `${maju} truk berangkat lebih awal`,
+    mundur && `${maju ? '' : `${mundur} truk berangkat `}${maju ? `${mundur} truk ` : ''}lebih lambat`,
+  ].filter(Boolean)
+  return parts.length ? `${parts.join(' dan ')} dari jadwal awal supaya bay tidak bentrok.` : null
 }
 
 /** Isi "terapkan": jam usulan LactIQ, atau jam ubahan PPIC (isian WIB), untuk truk yang dicentang. */

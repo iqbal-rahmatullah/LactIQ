@@ -16,9 +16,9 @@ const pickWeek = (request: Request) => {
   return q || Math.min(WEEKS.length, Math.max(1, weekOf(useClock.getState().iso)))
 }
 
-/** Target SKU + cek susu untuk minggu itu. Belum diunggah → kosong. */
+/** Target SKU + cek susu untuk minggu itu (bawaan = minggu jam demo). Belum diunggah → kosong. */
 export async function planLoader({ request }: LoaderFunctionArgs): Promise<PlanData> {
-  const minggu = Number(new URL(request.url).searchParams.get('minggu')) || 1
+  const minggu = pickWeek(request)
   const sekarang = useClock.getState().iso
   try {
     const t = await api.GET('/api/weekly-targets/{week}', { params: { path: { week: minggu } } })

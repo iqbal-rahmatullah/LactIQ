@@ -28,6 +28,7 @@ const trip = (p: Partial<Trip> = {}): Trip => ({
   bay_id: 'UB-01',
   bay_pesanan: 'UB-01',
   degassing_id: 'DG-01',
+  tank_id: null,
   tiba_rentang: null,
   susu_siap_rentang: null,
   lab_result: null,
@@ -42,7 +43,18 @@ const trip = (p: Partial<Trip> = {}): Trip => ({
 describe('Stepper truk', () => {
   it('menampilkan 10 tombol setelah Terjadwal, sampai Timbang keluar', () => {
     render(<Stepper steps={truckSteps(trip())} />)
-    const labels = ['Berangkat', 'Tiba', 'Timbang masuk', 'Sampel mulai', 'Sampel selesai', 'Lab lolos', 'Masuk bay', 'Mulai degassing', 'Selesai degassing', 'Timbang keluar']
+    const labels = [
+      'Berangkat',
+      'Tiba',
+      'Timbang masuk',
+      'Sampel mulai',
+      'Sampel selesai',
+      'Lab lolos',
+      'Masuk bay',
+      'Mulai degassing',
+      'Selesai degassing',
+      'Timbang keluar',
+    ]
     expect(truckSteps(trip())).toHaveLength(11)
     for (const label of ['Terjadwal', ...labels]) {
       expect(screen.getByText(label)).toBeInTheDocument()
@@ -120,7 +132,11 @@ describe('posisi truk di alur proses', () => {
     expect(tabOf(trip())).toBe('pabrik')
   })
   it('tab Selesai setelah timbang keluar', () => {
-    const all = Object.fromEntries(['berangkat', 'tiba', 'timbang_masuk', 'sampel_mulai', 'sampel_selesai', 'lab_lolos', 'masuk_bay', 'degassing_mulai', 'susu_siap', 'timbang_keluar'].map((k) => [k, at('x', true)]))
+    const all = Object.fromEntries(
+      ['berangkat', 'tiba', 'timbang_masuk', 'sampel_mulai', 'sampel_selesai', 'lab_lolos', 'masuk_bay', 'degassing_mulai', 'susu_siap', 'timbang_keluar'].map(
+        (k) => [k, at('x', true)],
+      ),
+    )
     expect(tabOf(trip({ ...all, status: 'selesai' }))).toBe('selesai')
     expect(tabOf(trip({ ...all, status: 'selesai', timbang_keluar: at('x') }))).toBe('pabrik')
   })

@@ -188,6 +188,41 @@ def test_mundur_masuk_kebutuhan_minggu_depan_terpisah(client: TestClient) -> Non
     assert c2["sisa_minggu_lalu_l"] == max(0, r.json()["cek"]["selisih_l"])
 
 
+def upload_targets(client: TestClient, week: int, packs: int) -> None:
+    files = {"file": ("p.xlsx", xlsx(targets(week, packs), "Proposed Planning"), "x")}
+    r = client.post("/api/weekly-targets/import", files=files)
+    assert r.status_code == 200, r.text
+
+
+def test_unggah_ulang_minggu_asal_membatalkan_hasil_mundur(client: TestClient) -> None:
+    """Target minggu 1 diunggah ulang = keputusan lama batal; minggu 2 tidak menanggung pack
+    ganda."""
+    setup(client, n_trucks=2, packs=200_000)
+    upload_targets(client, 2, 10_000)
+    r = client.post("/api/weekly-targets/1/shortage-decision", json={"pilihan": "mundur"})
+    assert r.status_code == 200, r.text
+    upload_targets(client, 1, 200_000)
+    assert all(t["mundur_packs"] == 0 for t in client.get("/api/weekly-targets/2").json())
+    c2 = client.get("/api/weekly-targets/2/milk-check").json()
+    assert c2["kebutuhan_mundur_l"] == 0
+    assert c2["mundur_dari"] is None
+
+
+def test_unggah_ulang_minggu_tujuan_mempertahankan_hasil_mundur(client: TestClient) -> None:
+    """Target minggu 2 diunggah ulang: pack hasil mundur dari minggu 1 tidak hilang."""
+    setup(client, n_trucks=2, packs=200_000)
+    upload_targets(client, 2, 10_000)
+    r = client.post("/api/weekly-targets/1/shortage-decision", json={"pilihan": "mundur"})
+    moved = {x["sku_id"]: x["kurang"] for x in r.json()["pengurangan"]}
+    upload_targets(client, 2, 12_000)
+    after = {t["sku_id"]: t for t in client.get("/api/weekly-targets/2").json()}
+    for sku, packs in moved.items():
+        assert after[sku]["target_packs"] == 12_000
+        assert after[sku]["mundur_packs"] == packs
+        assert after[sku]["mundur_dari_minggu"] == 1
+    assert client.get("/api/weekly-targets/2/milk-check").json()["mundur_dari"]["minggu"] == 1
+
+
 def test_kurang_lalu_kurangi_rata_jadi_cukup(client: TestClient) -> None:
     setup(client, n_trucks=2, packs=200_000)
     c = client.get("/api/weekly-targets/1/milk-check").json()

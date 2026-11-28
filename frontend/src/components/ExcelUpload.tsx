@@ -11,14 +11,12 @@ interface ExcelUploadProps {
   meta: string
   ok?: boolean
   status?: string
-  /** Dummy (halaman yang belum tersambung backend): klik tanpa membaca file. */
-  onPick?: () => void
   /** File .xlsx dipilih atau diseret; backend memproses utuh (semua baris lolos atau tidak ada yang disimpan). */
   onFile?: (file: File) => void
   action?: ReactNode
 }
 
-export function ExcelUpload({ drop, template, file, meta, ok = true, status, onPick, onFile, action }: ExcelUploadProps) {
+export function ExcelUpload({ drop, template, file, meta, ok = true, status, onFile, action }: ExcelUploadProps) {
   const input = useRef<HTMLInputElement>(null)
   return (
     <Card className="grid gap-4 lg:grid-cols-[320px_1fr_auto] lg:items-center">
@@ -35,7 +33,7 @@ export function ExcelUpload({ drop, template, file, meta, ok = true, status, onP
       />
       <button
         type="button"
-        onClick={() => (onFile ? input.current?.click() : onPick?.())}
+        onClick={() => input.current?.click()}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()

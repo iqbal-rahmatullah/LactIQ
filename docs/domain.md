@@ -40,7 +40,7 @@ Di antara tahap ada header (titik percabangan): RECEIVING, THERM-OUT, SFP-IN, SF
 - **Truk telat:** terlihat saat jam sekarang lewat ETA ± sebaran (tombol Datang merah). Lama telat dihitung dari jadwal saat truk dicatat datang; di bawah toleransi di Pengaturan, jadwal tidak diubah.
 - **Lab tidak lolos:** muatan ditolak, tangki tujuan kekurangan susu. Usulan memberi 3 opsi: A truk pengganti, B dua truk kecil, C kurangi order.
 - **Order dikunci:** order yang diseret manual di kanvas tetap di jam pilihannya; order lain dirapatkan otomatis setelah CIP/ganti produk.
-- **Neraca volume:** susu masuk = produk jadi + sisa di tangki (stok) + loss.
+- **Neraca volume:** susu masuk = produk jadi + sisa di tangki (stok) + loss. Di log riwayat ±46% susu diterima tidak masuk proses (kelebihan pasokan); tujuannya belum tercatat, jadi tidak disebut loss sampai mitra mengonfirmasi (#68). Tangki simpan dibandingkan dalam setara susu segar (fraksi di master).
 - **Telusur asal susu:** porsi tiap farm/truk dalam satu produk (dari catatan transfer antar tangki).
 - **Cakupan penarikan:** cara sekarang menarik satu tanggal produksi utuh (R2 0:47:51); dengan silsilah susu cukup order yang benar-benar mengandung susu bermasalah.
 

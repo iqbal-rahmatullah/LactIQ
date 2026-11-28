@@ -77,7 +77,7 @@ export function PlanMingguanPage() {
                 options={WEEKS.map((w) => ({ value: w, label: `Minggu ${w}` }))}
               />
             </div>
-            <Button icon={Split} disabled={!targets.length} onClick={() => navigate('/rencana')}>
+            <Button icon={Split} disabled={!targets.length} onClick={() => navigate(`/rencana?minggu=${minggu}`)}>
               Pecah ke blok 3 hari
             </Button>
           </>

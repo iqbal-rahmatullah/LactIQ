@@ -1,12 +1,13 @@
 import { useLoaderData } from 'react-router'
-import { Clock3, Container, Droplets, Milk, ServerCrash, Sparkles } from 'lucide-react'
+import { Clock3, Container, Droplets, Milk, ServerCrash, Sparkles, TriangleAlert } from 'lucide-react'
 import { LineChart } from '@/components/charts/LineChart'
-import { Banner, Card, CardTitle, Kpi, MachineImg } from '@/components/ui/primitives'
+import { Banner, Card, CardTitle, Kpi, MachineImg, Pill, Progress } from '@/components/ui/primitives'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { clockAt, hourOf, liters } from '@/features/rencana/schedule'
-import type { AssetBody } from '@/lib/api'
+import type { AssetBody, RawTank } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { tankFile } from '@/lib/machines'
-import { num } from '@/lib/format'
+import { jamWib, liter, num, pct } from '@/lib/format'
 import { clockLabel, useClock } from '@/stores/clock'
 import type { TangkiData } from './loaders'
 
@@ -38,8 +39,72 @@ function TankCard({ t, img }: { t: AssetBody; img: 'tangki' | 'aseptic' }) {
   )
 }
 
+const hours = (h: number) => h.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+
+/** Isi = susu truk tercatat (Selesai degassing) dikurangi perkiraan tarikan thermizer. */
+function RawTankCard({ t }: { t: RawTank }) {
+  const warn = t.peringatan.length > 0
+  const age = t.umur_tertua_jam
+  const limit = t.batas_diam_jam
+  return (
+    <article aria-label={`Tangki ${t.tank_id}`} className={cn('flex flex-col gap-3 rounded-2xl bg-bg p-4 ring-1', warn ? 'ring-danger' : 'ring-transparent')}>
+      <div className="flex items-center gap-3">
+        <MachineImg file={tankFile('tangki', t.persen)} alt="" className="h-16 w-12 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-extrabold">{t.tank_id}</p>
+          <p className="text-xs text-muted">
+            {t.nama} · dari {t.degasser.join(', ') || '—'}
+          </p>
+        </div>
+        <Pill tone={warn ? 'danger' : t.isi_l ? 'brand' : 'idle'}>{pct(t.persen)}</Pill>
+      </div>
+      <div>
+        <p className="text-sm">
+          <b className="text-xl font-extrabold">≈ {liter(t.isi_l)}</b> <span className="text-muted">dari {liter(t.kapasitas_l ?? 0)}</span>
+        </p>
+        <Progress value={t.persen} color={warn ? 'var(--color-danger)' : undefined} className="mt-1.5" />
+        <p className="mt-1 text-[11px] text-muted">{`Masuk tercatat ${liter(t.masuk_l)} − keluar perkiraan ${liter(t.keluar_l)}`}</p>
+      </div>
+      <div>
+        <p className="text-xs font-bold">{`Susu tertua ${age === null ? '—' : `${hours(age)} jam`} · batas diam ${limit === null ? '—' : `${hours(limit)} jam`}`}</p>
+        <Progress
+          value={age !== null && limit ? age / limit : 0}
+          color={age !== null && limit && age > limit ? 'var(--color-danger)' : undefined}
+          className="mt-1.5 h-1.5"
+        />
+      </div>
+      <div>
+        <p className="text-xs font-bold">Truk di dalam · {t.truk.length}</p>
+        {t.truk.length ? (
+          <ul className="mt-1.5 flex flex-col gap-1.5">
+            {t.truk.map((k) => (
+              <li key={k.delivery_id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-white px-2.5 py-1.5 text-xs">
+                <b>{k.delivery_id}</b>
+                <span className="text-muted">{`${k.farm_id} · masuk ${jamWib(k.masuk)} · ${liter(k.volume_l)}`}</span>
+                <span className="ml-auto font-bold">{`sisa ≈ ${liter(k.sisa_l)}`}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-xs text-muted">Kosong: belum ada susu tercatat di tangki ini.</p>
+        )}
+      </div>
+      {warn && (
+        <ul aria-label={`Peringatan ${t.tank_id}`} className="flex flex-col gap-1 rounded-xl bg-danger-soft p-2.5 text-xs font-semibold text-danger">
+          {t.peringatan.map((w) => (
+            <li key={w} className="flex gap-1.5">
+              <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+              {w}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  )
+}
+
 export function TangkiPage() {
-  const { schedule, tanks, error } = useLoaderData() as TangkiData
+  const { schedule, tanks, raw, error } = useLoaderData() as TangkiData
   const clock = useClock((s) => s.iso)
   const storage = tanks.filter((t) => t.asset_type === 'Raw Milk Tank' || t.asset_type === 'SFP Storage Tank')
   const capacity = storage.reduce((a, t) => a + (t.capacity_l ?? 0), 0)
@@ -53,7 +118,10 @@ export function TangkiPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Tangki" sub={`Kapasitas, batas simpan, dan CIP dari master · stok dari jadwal berlaku · ${clockLabel(clock)}`} />
+      <PageHeader
+        title="Tangki"
+        sub={`Isi tangki susu mentah dari catatan pompa + jadwal berlaku · kapasitas, batas simpan, dan CIP dari master · ${clockLabel(clock)}`}
+      />
       {error && (
         <Banner tone="danger" icon={ServerCrash} title="Sebagian data belum termuat dari server">
           {error}
@@ -131,21 +199,36 @@ export function TangkiPage() {
         </Card>
       )}
 
-      <Banner tone="violet" icon={Container} title="Isi per tangki belum tercatat">
-        LactIQ belum mencatat truk masuk ke tangki mana dan kapan tangki dipindah, jadi isi tiap tangki belum bisa ditampilkan. Yang tampil: kapasitas, batas
-        simpan, dan lama CIP tiap tangki dari master.
+      <Banner tone="violet" icon={Container} title="Isi tangki susu mentah: masuk tercatat, keluar perkiraan">
+        Masuk: truk yang dicatat lewat tombol Selesai degassing di Penerimaan (tangki tujuan + jam pompa). Keluar: perkiraan dari jadwal berlaku, thermizer
+        menarik susu yang paling lama siap dulu, lintas tangki. Susu lewat DG-02 langsung ke thermizer, jadi tidak masuk tangki mentah. Truk yang tangkinya
+        belum dicatat tidak ikut dihitung. Tangki lain: kapasitas, batas simpan, dan lama CIP dari master.
+        {raw?.catatan.map((c) => (
+          <span key={c} className="mt-1 block font-bold text-warn">
+            {c}
+          </span>
+        ))}
       </Banner>
       {GROUPS.map((g) => {
         const list = tanks.filter((t) => g.types.includes(t.asset_type))
         if (!list.length) return null
+        const live = raw && g.types.includes('Raw Milk Tank') ? raw.tangki : null
         return (
           <Card key={g.title}>
             <CardTitle title={`${g.title} · ${list.length}`} />
-            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-8">
-              {list.map((t) => (
-                <TankCard key={t.asset_id} t={t} img={g.img} />
-              ))}
-            </div>
+            {live ? (
+              <div className="grid gap-3 md:grid-cols-3">
+                {live.map((t) => (
+                  <RawTankCard key={t.tank_id} t={t} />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-8">
+                {list.map((t) => (
+                  <TankCard key={t.asset_id} t={t} img={g.img} />
+                ))}
+              </div>
+            )}
           </Card>
         )
       })}
