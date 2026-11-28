@@ -5,18 +5,24 @@ from fastapi import APIRouter
 from app.api.routers.trucks import HistoryDep, PredictorDep
 from app.db.session import SessionDep
 from app.schemas.schedule import (
+    CekOut,
     DowntimeDoneIn,
     DowntimeIn,
     DowntimeOut,
     DowntimeReasonsOut,
     DowntimeResult,
+    DrafIn,
+    JadwalBundle,
+    JadwalVersiOut,
+    JejakKampanyeOut,
+    JejakTrukOut,
     LockIn,
     MilkImpactOut,
     ProposalIn,
     ProposalOut,
     ScheduleOut,
 )
-from app.services import schedule
+from app.services import schedule, schedule_view
 from app.services.timeutil import wib_to_utc
 
 router = APIRouter(prefix="/schedule", tags=["jadwal"])
@@ -33,13 +39,14 @@ def generate_schedule(
     predictor: PredictorDep,
     history: HistoryDep,
     sekarang: datetime | None = None,
+    usulan: bool = False,
 ) -> ScheduleOut:
     """Case 1: susun jadwal 7 hari dari target mingguan + jam susu siap tiap truk (ML).
 
     Belum dikunci → blok 1 (Min–Rab) + blok 2 (Rab–Min). Blok 1 sudah dikunci (generate Selasa)
     → hanya blok 2 yang disusun ulang dengan keadaan nyata. Jadwal baru langsung berlaku.
     """
-    return schedule.generate(session, predictor, history, week, _utc(sekarang))
+    return schedule.generate(session, predictor, history, week, _utc(sekarang), usulan)
 
 
 @router.get("/weeks/{week}")
@@ -149,3 +156,36 @@ def finish_downtime(
     return schedule.finish_downtime(
         session, predictor, history, downtime_id, body, _utc(body.selesai), _utc(sekarang)
     )
+
+
+@router.get("/bundle")
+def get_bundle(minggu: int, session: SessionDep) -> JadwalBundle:
+    """Jadwal berlaku + usulan terbaru minggu itu dalam bentuk tampilan (kampanye per rasa, slot
+    filler, kurva susu, cakupan SKU, metrik)."""
+    return schedule_view.bundle(session, minggu)
+
+
+@router.post("/check")
+def post_check(body: DrafIn, session: SessionDep) -> CekOut:
+    """Periksa kampanye hasil seret manual dengan semua aturan engine, tanpa menyimpan."""
+    return schedule_view.check(session, body)
+
+
+@router.post("/draft")
+def post_draft(body: DrafIn, session: SessionDep) -> JadwalVersiOut:
+    """Simpan hasil seret manual sebagai usulan (hanya kalau lolos semua aturan)."""
+    return schedule_view.draft(session, body)
+
+
+@router.get("/trace/campaign")
+def get_campaign_trace(minggu: int, kode: str, session: SessionDep) -> JejakKampanyeOut:
+    """Truk yang susunya diperkirakan masuk ke ruas kampanye ini (paling lama siap dipakai dulu)."""
+    return schedule_view.campaign_trace(session, minggu, kode)
+
+
+@router.get("/trace/truck")
+def get_truck_trace(
+    minggu: int, delivery_id: str, session: SessionDep, sekarang: datetime | None = None
+) -> JejakTrukOut:
+    """Ke kampanye mana saja susu satu truk diperkirakan dipakai, dan sisanya sampai sekarang."""
+    return schedule_view.truck_trace(session, minggu, delivery_id, _utc(sekarang))

@@ -76,7 +76,7 @@ export async function jadwalLoader({ request }: LoaderFunctionArgs): Promise<Jad
   const minggu = pickWeek(request)
   try {
     const [b, t] = await Promise.all([
-      api.GET('/api/schedules', { params: { query: { minggu } } }),
+      api.GET('/api/schedule/bundle', { params: { query: { minggu } } }),
       api.GET('/api/weekly-targets/{week}', { params: { path: { week: minggu } } }),
     ])
     return { minggu, bundle: b.data ?? null, targetsReady: Boolean(t.data?.length), error: b.data ? undefined : errorText(b.error) }

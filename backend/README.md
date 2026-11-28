@@ -55,6 +55,8 @@ Catatan: untuk sementara ada **dua penjadwal produksi** (`app/solver/kampanye/` 
 | `GET /api/schedule/downtime/reasons?aset=FL-05` | downtime | alasan berhenti per jenis aset + lama berhenti riwayat (median, p75) sebagai acuan perkiraan selesai |
 | `POST /api/schedule/weeks/{week}/downtime` `{aset, alasan, mulai?, perkiraan_selesai?}` | downtime | mesin/pipa berhenti → aset diblokir → usulan: potongan yang sedang jalan dijeda, yang belum mulai pindah filler/jalur atau mundur |
 | `POST /api/schedule/downtime/{id}/selesai` `{selesai?}` · `GET /weeks/{week}/downtime` | downtime | jalan lagi (beda ≥ 15 mnt dari perkiraan → usulan baru) · daftar downtime minggu itu |
+| `GET /api/schedule/bundle?minggu=` · `POST /api/schedule/check` · `POST /api/schedule/draft` | tampilan | jadwal berlaku + usulan untuk frontend; cek & draf seret manual (pemeriksa `validate.py`) · `POST …/generate?usulan=true` = hasil jadi usulan |
+| `GET /api/schedule/trace/campaign` · `/trace/truck` | telusur | asal susu per ruas kampanye / pemakaian susu satu truk (FIFO) |
 
 Lama solver per tahap = `SOLVER_MAX_SECONDS` (generate = 2 blok × [cek jadwal awal + tahap 1 + tahap 2]).
 Backtest: `PYTHONPATH=. .venv/Scripts/python scripts/backtest_schedule.py ../dataset out.json 30 [skenario,...]`

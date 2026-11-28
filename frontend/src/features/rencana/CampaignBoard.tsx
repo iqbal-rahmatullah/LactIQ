@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { useRevalidator } from 'react-router'
 import { CircleCheck, Hand, LoaderCircle, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react'
 import { Button, MachineImg, Pill } from '@/components/ui/primitives'
-import { api, errorText, type Campaign, type CampaignDraft, type Schedule, type Violation } from '@/lib/api'
+import { api, errorText, type Campaign, type Schedule, type Violation } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { jamWib, num } from '@/lib/format'
 import { useToast } from '@/stores/toast'
@@ -19,14 +19,9 @@ interface Drag {
   dx: number
 }
 
-const draftOf = (s: Schedule, shift: Record<string, number>): CampaignDraft[] =>
-  s.kampanye.map((c) => ({
-    path_id: c.path_id,
-    cairan: c.cairan,
-    mulai_menit: c.mulai_menit + (shift[c.kode] ?? 0),
-    selesai_menit: c.selesai_menit + (shift[c.kode] ?? 0),
-    runs: c.runs.map((r) => ({ sku_id: r.sku_id, filler: r.filler, menit: r.menit })),
-  }))
+/** Ruas satu kampanye (J1-03a, J1-03b) selalu bergeser bersama: kodenya tanpa huruf ruas. */
+const campaignOf = (kode: string) => kode.replace(/[a-z]$/, '')
+const geserOf = (shift: Record<string, number>) => Object.entries(shift).flatMap(([kode, menit]) => (menit ? [{ kode, menit }] : []))
 
 /** Seret kampanye di jalurnya → draf → pemeriksa aturan backend → usulan. Pindah jalur belum didukung. */
 export function CampaignBoard({ s, from, to, onSaved }: { s: Schedule; from: number; to: number; onSaved: () => void }) {
@@ -55,7 +50,7 @@ export function CampaignBoard({ s, from, to, onSaved }: { s: Schedule; from: num
     setChecking(true)
     timer.current = setTimeout(async () => {
       try {
-        const { data } = await api.POST('/api/schedules/check', { body: { dasar_id: s.id, kampanye: draftOf(s, next) } })
+        const { data } = await api.POST('/api/schedule/check', { body: { dasar_id: s.id, geser: geserOf(next) } })
         if (n === seq.current) setFound(data ? data.pelanggaran : null)
       } catch {
         if (n === seq.current) setFound(null)
@@ -70,7 +65,8 @@ export function CampaignBoard({ s, from, to, onSaved }: { s: Schedule; from: num
   const ticks = Array.from({ length: Math.floor((to - from) / 6) + 1 }, (_, i) => from + i * 6)
   const startOf = (c: Campaign) => c.mulai_menit + (shift[c.kode] ?? 0)
   const nudge = (kode: string, min: number) => {
-    const next = { ...shift, [kode]: (shift[kode] ?? 0) + min }
+    const next = { ...shift }
+    for (const c of s.kampanye) if (campaignOf(c.kode) === campaignOf(kode)) next[c.kode] = (shift[c.kode] ?? 0) + min
     setShift(next)
     setPicked(kode)
     recheck(next)
@@ -97,7 +93,7 @@ export function CampaignBoard({ s, from, to, onSaved }: { s: Schedule; from: num
   const propose = async () => {
     setSaving(true)
     try {
-      const { data, error } = await api.POST('/api/schedules/draft', { body: { dasar_id: s.id, kampanye: draftOf(s, shift) } })
+      const { data, error } = await api.POST('/api/schedule/draft', { body: { dasar_id: s.id, geser: geserOf(shift) } })
       if (!data) return push(`Belum bisa diusulkan: ${errorText(error)}`, 'danger')
       onSaved()
       await revalidator.revalidate()

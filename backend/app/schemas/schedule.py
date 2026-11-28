@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.trace import SourceShare
+
 
 class ItemOut(BaseModel):
     """Satu potongan terjadwal (≤ 1 isi tangki simpan)."""
@@ -194,3 +196,156 @@ class DowntimeResult(BaseModel):
 
     downtime: DowntimeOut
     usulan: ProposalOut | None
+
+
+# ---- Tampilan versi jadwal untuk frontend (jalur, kampanye per rasa, slot filler, kurva) ----
+class JalurOut(BaseModel):
+    path_id: str
+    sterilizer: str
+    aseptic_tank: str
+    fillers: list[str]
+    gap_min: int  # CIP sterilizer & aseptic tank di akhir kampanye
+    hold_min: int  # batas diam aseptic tank
+
+
+class RunVersiOut(BaseModel):
+    sku_id: str
+    filler: str
+    menit: int
+    packs: int
+
+
+class SlotVersiOut(BaseModel):
+    filler: str
+    jenis: Literal["siap", "isi", "ganti"]
+    mulai: datetime
+    selesai: datetime
+    sku_id: str | None
+    packs: int
+
+
+class KampanyeVersiOut(BaseModel):
+    """Satu ruas rasa dalam kampanye (Full Cream → Cokelat tampil dua ruas; CIP hanya di ruas
+    terakhir: `cip_selesai` = `selesai` untuk ruas yang disambung tanpa CIP)."""
+
+    kode: str
+    path_id: str
+    cairan: str
+    mulai: datetime
+    selesai: datetime
+    cip_selesai: datetime
+    mulai_menit: int
+    selesai_menit: int
+    susu_l: float
+    packs: int
+    runs: list[RunVersiOut]
+    slots: list[SlotVersiOut]
+
+
+class SkuCoverOut(BaseModel):
+    sku_id: str
+    nama: str
+    target: int
+    terjadwal: int
+
+
+class KurvaOut(BaseModel):
+    jam: datetime
+    siap_l: float  # stok awal + susu truk yang sudah siap (kumulatif)
+    pakai_l: float  # susu yang ditarik thermizer (kumulatif)
+
+
+class MetrikOut(BaseModel):
+    cakupan_pack: float  # 0–1
+    cakupan_liter: float
+    sku_penuh: int
+    sku_total: int
+    kampanye: int
+    ganti_jam: float
+    filler_jalan_jam: float
+    susu_sisa_min_l: float | None
+    susu_buang_l: float
+    cakupan_greedy: float | None
+    batas_atas: float | None
+    status_solver: str
+    detik: float
+    cip_jam: float
+    cip_sterilizer_kali: int
+
+
+class JadwalVersiOut(BaseModel):
+    id: int
+    minggu: int
+    status: Literal["usulan", "berlaku", "arsip"]
+    sumber: Literal["penjadwal", "manual"]
+    induk_id: int | None
+    basi: bool  # usulan yang dasarnya sudah bukan jadwal berlaku
+    dibuat: datetime
+    disetujui: datetime | None
+    mulai: datetime
+    selesai: datetime
+    alasan: str
+    blok_dikunci: int
+    jalur: list[JalurOut]
+    kampanye: list[KampanyeVersiOut]
+    nama_cairan: dict[str, str]
+    sku: list[SkuCoverOut]
+    kurva: list[KurvaOut]
+    metrik: MetrikOut
+    catatan: list[str]
+
+
+class JadwalBundle(BaseModel):
+    berlaku: JadwalVersiOut | None
+    usulan: JadwalVersiOut | None
+
+
+class GeserIn(BaseModel):
+    kode: str
+    menit: int
+
+
+class DrafIn(BaseModel):
+    """Hasil seret manual: kampanye (kode ruas) digeser sekian menit di jalurnya."""
+
+    dasar_id: int
+    geser: list[GeserIn]
+
+
+class PelanggaranOut(BaseModel):
+    aturan: str
+    pesan: str
+    aset: str | None
+    jam: datetime | None
+
+
+class CekOut(BaseModel):
+    pelanggaran: list[PelanggaranOut]
+    metrik: MetrikOut
+
+
+class JejakKampanyeOut(BaseModel):
+    """Truk yang susunya diperkirakan masuk ke ruas kampanye ini (paling lama siap dipakai dulu)."""
+
+    kampanye: KampanyeVersiOut
+    nama: str
+    sumber: list[SourceShare]
+
+
+class PakaiTrukOut(BaseModel):
+    kampanye: KampanyeVersiOut
+    nama: str
+    liter: int
+
+
+class JejakTrukOut(BaseModel):
+    delivery_id: str
+    farm_id: str
+    volume_l: int
+    siap: datetime
+    dipakai: list[PakaiTrukOut]
+    dipakai_mulai: datetime | None
+    dipakai_selesai: datetime | None
+    sisa_l: int
+    pack_ditahan: int
+    pack_satu_hari: int

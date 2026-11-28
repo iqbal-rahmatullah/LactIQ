@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Live, Running } from '@/features/produksi/live'
+import type { ScheduleProposal } from '@/lib/api'
 import { MACHINES, PIPES } from '@/mocks/plant'
 import type { Machine, MachineStatus, Pipe } from '@/types/domain'
 
@@ -7,11 +8,14 @@ export interface Downtime {
   start: string
   estimate: string
   reason: string
+  /** Id catatan downtime di backend (`/api/schedule/downtime/{id}/selesai`). */
+  apiId?: number
 }
 
-/** Usulan jadwal dari satu kejadian. Terbuka sebagai dialog di mana pun kejadiannya dilaporkan. */
+/** Usulan jadwal dari satu kejadian. Terbuka sebagai dialog di mana pun kejadiannya dilaporkan.
+ * `jadwal` = usulan nyata dari engine CP-SAT (mesin/pipa berhenti, truk telat/lebih awal, susu kurang). */
 export type Proposal =
-  | ({ kind: 'berhenti'; targetId: string; title: string } & Downtime)
+  | { kind: 'jadwal'; title: string; reason: string; data: ScheduleProposal }
   | { kind: 'truk-telat'; truckId: string; title: string; reason: string; lateMin: number }
   | { kind: 'lab-gagal'; truckId: string; title: string; reason: string }
 
@@ -29,7 +33,8 @@ interface ProductionState {
   proposalOpen: boolean
   select: (id: string | null) => void
   setOrderFilter: (orderId: string | null) => void
-  /** isPipe untuk pipa yang hanya ada di editor (mis. pipa header). */
+  /** Tandai berhenti (status di peta). Usulan jadwalnya dibuka lewat `propose` setelah engine selesai.
+   * isPipe untuk pipa yang hanya ada di editor (mis. pipa header). */
   markDown: (id: string, d: Downtime, isPipe?: boolean) => void
   markUp: (id: string) => void
   propose: (p: Proposal) => void
@@ -57,19 +62,11 @@ export const useProduction = create<ProductionState>()((set) => ({
   setOrderFilter: (orderFilter) => set({ orderFilter }),
   markDown: (id, d, isPipe) =>
     set((s) => {
-      if (s.pipes[id] || isPipe) {
-        return {
-          pipeDown: { ...s.pipeDown, [id]: d },
-          proposal: { kind: 'berhenti' as const, ...d, targetId: id, title: `${s.pipes[id]?.name ?? `Pipa ${id}`} berhenti ${d.start}–${d.estimate}` },
-          proposalOpen: true,
-        }
-      }
+      if (s.pipes[id] || isPipe) return { pipeDown: { ...s.pipeDown, [id]: d } }
       const machine = s.machines[id]
       return {
         machines: machine ? { ...s.machines, [id]: { ...machine, status: 'berhenti' as MachineStatus } } : s.machines,
         downtimes: { ...s.downtimes, [id]: d },
-        proposal: { kind: 'berhenti' as const, ...d, targetId: id, title: `${id} berhenti ${d.start}–${d.estimate}` },
-        proposalOpen: true,
       }
     }),
   markUp: (id) =>

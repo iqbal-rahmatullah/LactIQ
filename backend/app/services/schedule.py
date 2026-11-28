@@ -401,7 +401,9 @@ def generate(
     history: pd.DataFrame | None,
     week: int,
     now: datetime | None = None,
+    as_proposal: bool = False,
 ) -> ScheduleOut:
+    """`as_proposal`: hasil jadi usulan (jadwal berlaku tidak berubah sampai disetujui)."""
     p = solver_params()
     inp = _inputs(session, predictor, history, week, now)
     active = _active(session, week)
@@ -438,13 +440,14 @@ def generate(
         },
     }
     parent = active.id if active else None
-    _supersede(session, week)
+    if not as_proposal:
+        _supersede(session, week)
     run = _save(
         session,
         week=week,
         origin=inp.origin,
         kind="generate",
-        status="aktif",
+        status="usulan" if as_proposal else "aktif",
         reason="generate ulang blok 2" if lock1 else "generate mingguan",
         items=wp.items,
         campaigns=wp.campaigns,

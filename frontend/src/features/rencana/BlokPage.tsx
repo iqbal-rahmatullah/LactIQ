@@ -109,11 +109,13 @@ function WeekSchedule({ data }: { data: JadwalData }) {
   const solve = async () => {
     setBusy('susun')
     try {
-      const { data: out, error } = await api.POST('/api/schedules/solve', { params: { query: { minggu, sekarang: clock } } })
+      const { data: out, error } = await api.POST('/api/schedule/weeks/{week}/generate', {
+        params: { path: { week: minggu }, query: { usulan: true, sekarang: clock } },
+      })
       if (!out) return push(`Jadwal belum tersusun: ${errorText(error)}`, 'danger')
       setPick('usulan')
       await revalidator.revalidate()
-      push(`Usulan V${out.id}: ${pct1(out.metrik.cakupan_pack)} pack terjadwal dalam ${out.metrik.kampanye} kampanye.`)
+      push(`Usulan V${out.run_id} tersusun dalam ${out.kampanye.length} kampanye. Periksa lalu setujui.`)
     } catch {
       push(`Jadwal belum tersusun: ${errorText(null)}`, 'danger')
     } finally {
@@ -123,11 +125,11 @@ function WeekSchedule({ data }: { data: JadwalData }) {
   const approve = async (id: number) => {
     setBusy('setujui')
     try {
-      const { data: out, error } = await api.POST('/api/schedules/{version_id}/approve', { params: { path: { version_id: id } } })
+      const { data: out, error } = await api.POST('/api/schedule/proposals/{run_id}/approve', { params: { path: { run_id: id } } })
       if (!out) return push(`Belum disetujui: ${errorText(error)}`, 'danger')
       setPick('berlaku')
       await revalidator.revalidate()
-      push(`Jadwal V${out.id} berlaku untuk minggu ${minggu}.`)
+      push(`Jadwal V${out.run_id} berlaku untuk minggu ${minggu}.`)
     } catch {
       push(`Belum disetujui: ${errorText(null)}`, 'danger')
     } finally {
@@ -221,7 +223,7 @@ function WeekSchedule({ data }: { data: JadwalData }) {
           title={mode === 'lihat' ? 'Kampanye per jalur' : 'Atur kampanye (seret)'}
           sub={
             mode === 'lihat'
-              ? 'Satu blok = satu kampanye satu cairan, maksimal sesuai batas aseptic tank, lalu CIP. Di filler: langkah awal, isi SKU, dan ganti produk.'
+              ? 'Satu blok = satu rasa. Full Cream bisa disambung Cokelat/Stroberi tanpa CIP; CIP hanya di akhir kampanye (maks 12 jam). Di filler: langkah awal, isi SKU, ganti produk.'
               : 'Geser kampanye ke jam lain di jalurnya. Setiap perubahan langsung diperiksa aturan; hasilnya draf sampai diusulkan.'
           }
           right={

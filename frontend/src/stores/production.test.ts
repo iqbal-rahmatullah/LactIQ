@@ -6,11 +6,16 @@ const initial = useProduction.getState()
 describe('store produksi', () => {
   beforeEach(() => useProduction.setState(initial, true))
 
-  it('menandai mesin berhenti membuat usulan jadwal', () => {
-    useProduction.getState().markDown('FL-05', { start: '10.30', estimate: '12.20', reason: 'Lem drop' })
-    const s = useProduction.getState()
+  it('menandai mesin berhenti mengubah status; usulan dari engine dibuka lewat propose', () => {
+    useProduction.getState().markDown('FL-05', { start: '10.30', estimate: '12.20', reason: 'Lem drop', apiId: 7 })
+    let s = useProduction.getState()
     expect(s.machines['FL-05'].status).toBe('berhenti')
-    expect(s.proposal).toMatchObject({ kind: 'berhenti', targetId: 'FL-05' })
+    expect(s.downtimes['FL-05'].apiId).toBe(7)
+    expect(s.proposalOpen).toBe(false)
+    const data = { run_id: 3, minggu: 1, status: 'usulan', alasan: 'mesin_berhenti', dibuat: '', ringkasan: 'x', perubahan: [], kpi_lama: {}, kpi_baru: {} }
+    useProduction.getState().propose({ kind: 'jadwal', title: 'FL-05 berhenti', reason: 'Lem drop', data })
+    s = useProduction.getState()
+    expect(s.proposal).toMatchObject({ kind: 'jadwal', data: { run_id: 3 } })
     expect(s.proposalOpen).toBe(true)
     // pipa yang menuju mesin berhenti ikut diam
     expect(pipeState(s, 'AT-03>FL-05')).toBe('diam')

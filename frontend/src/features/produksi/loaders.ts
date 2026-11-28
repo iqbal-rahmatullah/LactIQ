@@ -12,7 +12,7 @@ export interface ProduksiData {
 
 export async function produksiLoader(): Promise<ProduksiData> {
   const minggu = weekOf(useClock.getState().iso)
-  const [res, today] = await Promise.all([api.GET('/api/schedules', { params: { query: { minggu } } }).catch(() => null), penerimaanLoader()])
+  const [res, today] = await Promise.all([api.GET('/api/schedule/bundle', { params: { query: { minggu } } }).catch(() => null), penerimaanLoader()])
   const error = !res ? errorText(null) : res.data ? today.error : errorText(res.error)
   return { schedule: res?.data?.berlaku ?? null, trips: today.trips, error }
 }

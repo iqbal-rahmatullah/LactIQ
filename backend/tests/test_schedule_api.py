@@ -172,3 +172,41 @@ def test_mesin_berhenti_usulan_lalu_jalan_lagi(client: TestClient) -> None:
     assert again.status_code == 409
     bad = client.post("/api/schedule/weeks/1/downtime", json={"aset": "XX-99", "alasan": "x"})
     assert bad.status_code == 422
+
+
+def test_tampilan_jadwal_usulan_seret_dan_telusur(client: TestClient) -> None:
+    setup(client, n_trucks=40, packs=60_000)
+    r = client.post("/api/schedule/weeks/1/generate", params={"usulan": True})
+    assert r.status_code == 200, r.text
+    b = client.get("/api/schedule/bundle", params={"minggu": 1}).json()
+    assert b["berlaku"] is None and b["usulan"]["status"] == "usulan"
+    v = b["usulan"]
+    assert v["kampanye"] and len(v["kurva"]) == 169 and v["sku"]
+    assert 0 < v["metrik"]["cakupan_pack"] <= 1
+    first = v["kampanye"][0]
+    assert any(x["jenis"] == "isi" for x in first["slots"])
+    assert first["cairan"] in v["nama_cairan"]
+
+    ok = client.post(f"/api/schedule/proposals/{v['id']}/approve")
+    assert ok.status_code == 200, ok.text
+    b = client.get("/api/schedule/bundle", params={"minggu": 1}).json()
+    assert b["berlaku"]["id"] == v["id"] and b["usulan"] is None
+
+    body = {"dasar_id": v["id"], "geser": [{"kode": first["kode"], "menit": -10_000}]}
+    cek = client.post("/api/schedule/check", json=body).json()
+    assert cek["pelanggaran"]  # digeser jauh sebelum minggu mulai → pasti melanggar
+    assert client.post("/api/schedule/draft", json=body).status_code == 409
+    same = client.post("/api/schedule/draft", json={"dasar_id": v["id"], "geser": []})
+    assert same.status_code == 200, same.text
+    assert same.json()["sumber"] == "manual" and same.json()["status"] == "usulan"
+
+    t = client.get("/api/schedule/trace/campaign", params={"minggu": 1, "kode": first["kode"]})
+    assert t.status_code == 200, t.text
+    assert sum(s["porsi"] for s in t.json()["sumber"]) == pytest.approx(1, abs=0.01)
+    # stok awal 204.900 L menutup seluruh kebutuhan uji → susu truk belum terpakai
+    assert all(x["delivery_id"] is None for x in t.json()["sumber"])
+    tr = client.get(
+        "/api/schedule/trace/truck", params={"minggu": 1, "delivery_id": "FUT-RDLV-00001"}
+    )
+    assert tr.status_code == 200, tr.text
+    assert tr.json()["dipakai"] == [] and tr.json()["sisa_l"] == tr.json()["volume_l"]

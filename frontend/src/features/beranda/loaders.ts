@@ -20,7 +20,7 @@ export async function berandaLoader(): Promise<BerandaData> {
   const week = { params: { path: { week: minggu } } }
   try {
     const [s, t, c, n, today] = await Promise.all([
-      api.GET('/api/schedules', { params: { query: { minggu } } }),
+      api.GET('/api/schedule/bundle', { params: { query: { minggu } } }),
       api.GET('/api/weekly-targets/{week}', week),
       api.GET('/api/weekly-targets/{week}/milk-check', { params: { path: { week: minggu }, query: { sekarang } } }),
       api.GET('/api/weekly-targets/{week}', { params: { path: { week: minggu + 1 } } }),

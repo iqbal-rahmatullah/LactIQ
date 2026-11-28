@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { CircleCheck, Clock3, Play, Power, SquareCheck, Timer } from 'lucide-react'
 import { useSettings } from '@/app/settings'
 import { Button, Field, Pill, ReasonChips, Segmented } from '@/components/ui/primitives'
+import { api, errorText } from '@/lib/api'
 import { jamWib } from '@/lib/format'
+import { weekOf } from '@/lib/weeks'
 import { useClock } from '@/stores/clock'
 import { useProduction } from '@/stores/production'
 import { useToast } from '@/stores/toast'
@@ -36,6 +38,15 @@ const MACHINE_REASONS: Record<string, Reason[]> = {
 const PIPE_REASONS = ['Bocor', 'Katup macet']
 const OTHER = 'Lainnya'
 
+/** Aset untuk engine jadwal: pipa `dari>ke` memblokir aset hilirnya (pipa thermizer → tangki
+ * simpan = thermizer itu; header ke tangki simpan = seluruh thermizer). */
+const assetOf = (id: string, isPipe: boolean) => {
+  if (!isPipe) return id
+  const [from, to] = id.split('>')
+  if (to === 'SFP') return from.startsWith('TH') ? from : 'GCON-040'
+  return to
+}
+
 const durasi = (m: number) => (m < 60 ? `${m} menit` : m % 60 ? `${Math.floor(m / 60)} j ${m % 60} m` : `${m / 60} jam`)
 const addMin = (hhmm: string, m: number) => {
   const [h, mm] = hhmm.split('.').map(Number)
@@ -45,7 +56,9 @@ const addMin = (hhmm: string, m: number) => {
 
 function DownForm({ id, isPipe, onDone }: { id: string; isPipe: boolean; onDone: () => void }) {
   const markDown = useProduction((s) => s.markDown)
+  const propose = useProduction((s) => s.propose)
   const push = useToast((s) => s.push)
+  const [busy, setBusy] = useState(false)
   const fallback = useSettings((s) => s.downtime_default_min)
   const fixed = useSettings((s) => s.downtime_estimate_mode === 'tetap')
   const history = isPipe ? [] : (MACHINE_REASONS[id.split('-')[0]] ?? [])
@@ -57,6 +70,26 @@ function DownForm({ id, isPipe, onDone }: { id: string; isPipe: boolean; onDone:
   const minutes = fixed || !n ? fallback : median
   const finalReason = reason === OTHER ? other.trim() : reason
   const end = addMin(start, minutes)
+  const submit = async () => {
+    setBusy(true)
+    const iso = useClock.getState().iso
+    const until = new Date(Date.parse(iso) + minutes * 60_000).toISOString()
+    try {
+      const { data, error } = await api.POST('/api/schedule/weeks/{week}/downtime', {
+        params: { path: { week: weekOf(iso) }, query: { sekarang: iso } },
+        body: { aset: assetOf(id, isPipe), alasan: finalReason, mulai: iso, perkiraan_selesai: until, catatan: '' },
+      })
+      if (!data) return push(`${id} belum tercatat berhenti: ${errorText(error)}`, 'danger')
+      markDown(id, { start, estimate: end, reason: finalReason, apiId: data.downtime.id }, isPipe)
+      if (data.usulan) propose({ kind: 'jadwal', title: `${id} berhenti ${start}–${end}`, reason: finalReason, data: data.usulan })
+      else push(`${id} ditandai berhenti. Belum ada jadwal berlaku minggu ini, jadi tidak ada usulan.`, 'info')
+      onDone()
+    } catch {
+      push(`${id} belum tercatat berhenti: ${errorText(null)}`, 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="flex flex-col gap-3">
       <Field label="Mulai berhenti" value={start} icon={Clock3} note="Terisi jam sekarang. Bisa dikoreksi." />
@@ -81,17 +114,8 @@ function DownForm({ id, isPipe, onDone }: { id: string; isPipe: boolean; onDone:
         <Button variant="secondary" onClick={onDone}>
           Batal
         </Button>
-        <Button
-          variant="danger"
-          icon={Power}
-          disabled={!finalReason}
-          onClick={() => {
-            markDown(id, { start, estimate: end, reason: finalReason }, isPipe)
-            push(`${id} ditandai berhenti. Usulan jadwal disusun.`, 'info')
-            onDone()
-          }}
-        >
-          Simpan & susun ulang
+        <Button variant="danger" icon={Power} disabled={!finalReason || busy} onClick={submit}>
+          {busy ? 'Menyusun usulan jadwal…' : 'Simpan & susun ulang'}
         </Button>
       </div>
     </div>
@@ -102,8 +126,32 @@ function DownForm({ id, isPipe, onDone }: { id: string; isPipe: boolean; onDone:
 export function DownControl({ id, isPipe }: { id: string; isPipe: boolean }) {
   const down = useProduction((s) => s.downtimes[id] ?? s.pipeDown[id])
   const markUp = useProduction((s) => s.markUp)
+  const propose = useProduction((s) => s.propose)
   const push = useToast((s) => s.push)
   const [form, setForm] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  /** Jalan lagi: jam asli dicatat; beda ≥ 15 mnt dari perkiraan → engine membuat usulan baru. */
+  const backUp = async () => {
+    setBusy(true)
+    const iso = useClock.getState().iso
+    try {
+      if (down?.apiId) {
+        const { data, error } = await api.POST('/api/schedule/downtime/{downtime_id}/selesai', {
+          params: { path: { downtime_id: down.apiId }, query: { sekarang: iso } },
+          body: { selesai: iso },
+        })
+        if (!data) return push(`Belum tercatat jalan lagi: ${errorText(error)}`, 'danger')
+        if (data.usulan) propose({ kind: 'jadwal', title: `${id} jalan lagi ${jamWib(iso)}`, reason: 'mesin jalan lagi', data: data.usulan })
+      }
+      markUp(id)
+      push(`${id} jalan lagi. Lama berhenti asli dicatat.`)
+    } catch {
+      push(`Belum tercatat jalan lagi: ${errorText(null)}`, 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (down)
     return (
@@ -116,14 +164,8 @@ export function DownControl({ id, isPipe }: { id: string; isPipe: boolean }) {
           <SquareCheck className="size-4" aria-hidden />
           Durasi aktual dicatat ke riwayat untuk perkiraan berikutnya
         </label>
-        <Button
-          icon={Play}
-          onClick={() => {
-            markUp(id)
-            push(`${id} jalan lagi. Riwayat diperbarui.`)
-          }}
-        >
-          Tandai jalan lagi
+        <Button icon={Play} disabled={busy} onClick={backUp}>
+          {busy ? 'Menyimpan…' : 'Tandai jalan lagi'}
         </Button>
       </div>
     )

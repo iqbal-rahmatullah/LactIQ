@@ -10,6 +10,7 @@ import { jamWib, num } from '@/lib/format'
 import { useClock } from '@/stores/clock'
 import { useSettings } from '@/app/settings'
 import { useToast } from '@/stores/toast'
+import { proposeIfImpacted } from '@/features/produksi/scheduleImpact'
 import { BAYS, EVENT_OF, routeOf, truckSteps, type StageKey } from './truckSteps'
 
 export function WaitBudget({ used, projected }: { used: number; projected?: number }) {
@@ -150,6 +151,7 @@ export function TruckDialog({
     push(message(jenis, res.data as Trip), jenis === 'lab_gagal' || jenis === 'tidak_datang' ? 'danger' : 'ok')
     onDone()
     onClose()
+    void proposeIfImpacted(now, jenis, truck.delivery_id)
   }
 
   return (

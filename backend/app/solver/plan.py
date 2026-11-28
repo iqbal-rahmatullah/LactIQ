@@ -26,6 +26,7 @@ from app.solver.master import (
     LINES,
     SFP_CIP_MIN,
     SFP_TANKS,
+    STARTUP_MIN,
     eligible_fillers,
 )
 from app.solver.metrics import milk_low_from
@@ -455,13 +456,31 @@ def apply_blocks(
                 start = min(e for e in ends if e > start)
             if start < blk.end:
                 out.append(replace(blk, start=start))
-    last_end: dict[int, int] = defaultdict(int)  # jam selesai kampanye beku = potongan bekunya
-    for i in items:
-        last_end[i.campaign] = max(last_end[i.campaign], i.end)
-    for cid, end in last_end.items():
-        c = camp[cid]
-        if end != c.end:
-            camp[cid] = replace(c, end=end, cip_end=end + (c.cip_end - c.end))
+    for _ in range(2):  # 2×: pelepasan bisa memendekkan kampanye lagi
+        last_end: dict[int, int] = defaultdict(int)  # jam selesai kampanye = potongan bekunya
+        first: dict[int, int] = {}
+        for i in items:
+            last_end[i.campaign] = max(last_end[i.campaign], i.end)
+            first[i.campaign] = min(first.get(i.campaign, i.start), i.start)
+        for cid, end in last_end.items():
+            c = camp[cid]
+            if end != c.end:
+                camp[cid] = replace(c, end=end, cip_end=end + (c.cip_end - c.end))
+        # Kampanye yang memanjang karena dijeda: kampanye beku berikutnya di jalur yang sama yang
+        # belum mulai dan tertabrak CIP-nya ikut dilepas (boleh mundur / pindah).
+        hit = {
+            b
+            for b in last_end
+            for a in last_end
+            if a != b
+            and camp[a].line == camp[b].line
+            and first[a] < first[b] < camp[a].cip_end + STARTUP_MIN
+        }
+        late = [i for i in items if i.campaign in hit and i.start >= now]
+        if not late:
+            break
+        items = [i for i in items if i not in late]
+        released += late
     return items, released, out, [camp[c.id] for c in campaigns]
 
 
